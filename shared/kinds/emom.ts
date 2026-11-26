@@ -3,8 +3,10 @@
  * (2 items = odd/even alternation). `intervalSeconds` generalises to E2MOM etc.; default 60.
  */
 import { z } from "zod";
-import { TargetSchema } from "../target";
-import { defineKind } from "./kind";
+import { exerciseLabel } from "../exercise";
+import { countdownCues, type Cue, isLeftRight, lineOf } from "../runner/program";
+import { formatTarget, isTimed, TargetSchema } from "../target";
+import { cycle, defineKind } from "./kind";
 
 export const emom = defineKind({
   kind: "emom",
@@ -22,23 +24,41 @@ export const emom = defineKind({
     intervalSeconds: z.number().int().min(15).max(600),
   },
   prescription: { target: TargetSchema },
-  create({ id, title, items }) {
-    // TODO: minutes 8, intervalSeconds 60, each item target {reps:10}
-    throw new Error("not implemented");
-  },
+  create: ({ id, title, items }) => ({
+    id,
+    kind: "emom",
+    ...(title === undefined ? {} : { title }),
+    minutes: 8,
+    intervalSeconds: 60,
+    items: items.map((i) => ({ ...i, target: { reps: 10 } })),
+  }),
   newItem: () => ({ target: { reps: 10 } }),
-  publishProblems(block) {
-    throw new Error("not implemented");
-  },
+  publishProblems: (block) => (block.items.length === 0 ? ["add at least one exercise"] : []),
   compile(block, lib) {
-    // TODO: for m in 0..minutes-1: one work segment, countdown(intervalSeconds), line = cycle(items, m) with its target,
-    //   heading "Minute m+1/N", start auto, end clock. No rest segments: the rest is the remainder of the minute.
-    throw new Error("not implemented");
+    if (block.items.length === 0) return [];
+    return Array.from({ length: block.minutes }, (_, m) => {
+      const item = cycle(block.items, m);
+      // The side switch belongs to the work, not the interval: a timed leftRight target beeps at half its seconds.
+      const halfway: Cue[] = isLeftRight(lib, item.exercise) && isTimed(item.target) ? [{ at: item.target.seconds / 2, sound: "halfway" }] : [];
+      return {
+        blockId: block.id,
+        role: "work" as const,
+        heading: `Minute ${m + 1}/${block.minutes}`,
+        lines: [lineOf(lib, item.exercise, { target: item.target })],
+        clock: { type: "countdown" as const, seconds: block.intervalSeconds },
+        start: "auto" as const,
+        end: "clock" as const,
+        cues: [...halfway, ...countdownCues(block.intervalSeconds, false)].sort((a, b) => a.at - b.at),
+      };
+    });
   },
   estimateSeconds: (block) => block.minutes * block.intervalSeconds,
   summarize(block, lib) {
-    // TODO: "8 min, alternating: pull-up x5 / push-up x12"
-    throw new Error("not implemented");
+    const length = block.intervalSeconds === 60 ? `${block.minutes} min` : `${block.minutes} x ${block.intervalSeconds}s`;
+    const pattern = block.items.length === 2 ? ", alternating" : block.items.length > 2 ? ", rotating" : "";
+    return [`${length}${pattern}`, ...block.items.map((i) => itemLine(exerciseLabel(lib, i.exercise), i.target))];
   },
   variant: () => null,
 });
+
+const itemLine = (label: string, target: Parameters<typeof formatTarget>[0]): string => (isTimed(target) ? `${label} ${formatTarget(target)}` : `${label} x${formatTarget(target)}`);

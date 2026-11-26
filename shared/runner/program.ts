@@ -1,7 +1,8 @@
 /**
  * What a timer plays. Kinds compile blocks into Segments; the player (player.ts) plays Segments and
  * never sees a kind. Adding a kind therefore never touches the player or the runner UI, as long as
- * the kind's behaviour is expressible as segments. Every current kind is:
+ * the kind's behaviour is expressible as segments. compileProgram (compile.ts) turns a doc into a Program.
+ * This file imports no kind and no registry, so kind modules can import its helpers without a cycle. Every current kind is:
  *
  *   timed  -> work countdown, rest countdown, ... (auto-advance)
  *   emom   -> one 60s countdown per minute, showing that minute's item (auto)
@@ -9,7 +10,7 @@
  *   free   -> one countdown-to-target or stopwatch, ends on tap
  *   sets   -> work (no clock, ends on tap "done") then rest (countdown, starts on tap), per set
  */
-import type { ExerciseId } from "../exercise";
+import type { ExerciseId, Library } from "../exercise";
 import type { BlockId } from "../kinds/kind";
 import type { Target } from "../target";
 
@@ -20,6 +21,7 @@ export type Clock =
   /** No clock: a reps set. */
   | { type: "none" };
 
+/** `at` is seconds since the segment's clock started. */
 export type Cue =
   /**
    * One beep at the half of a countdown (EB's halfway beep). For a leftRight exercise it is the side switch;
@@ -69,17 +71,19 @@ export type Program = {
   segments: Segment[];
 };
 
-/** Compiles every block through its kind module (via registry.compileBlock). Pure. */
-export function compileProgram(doc: import("../workout/doc").WorkoutDoc, lib: import("../exercise").Library): Program {
-  // TODO: for each block: segs = registry.compileBlock(block, lib); record boundary; concat.
-  // An empty block (draft) compiles to [] and is skipped; the runner only plays published revisions anyway.
-  throw new Error("not implemented");
-}
-
 /**
  * Countdown cues for a countdown of `seconds`: 3-2-1 and end, plus one `halfway` beep when `halfway`
  * (leftRight exercises in timed/sets/emom, and every amrap block).
  */
 export function countdownCues(seconds: number, halfway: boolean): Cue[] {
-  throw new Error("not implemented");
+  const beeps: Cue[] = [3, 2, 1].filter((left) => seconds - left > 0).map((left) => ({ at: seconds - left, sound: "countdown" }));
+  const half: Cue[] = halfway && seconds / 2 < (beeps[0]?.at ?? seconds) ? [{ at: seconds / 2, sound: "halfway" }] : [];
+  return [...half, ...beeps, { at: seconds, sound: "end" }];
 }
+
+/** The screen line for one exercise; `leftRight` comes from the library so the runner can show L/R. */
+export function lineOf(lib: Library, exercise: ExerciseId, extra: Omit<Line, "exercise" | "leftRight"> = {}): Line {
+  return { exercise, ...extra, ...(isLeftRight(lib, exercise) ? { leftRight: true } : {}) };
+}
+
+export const isLeftRight = (lib: Library, exercise: ExerciseId): boolean => lib.get(exercise)?.sideMode === "leftRight";

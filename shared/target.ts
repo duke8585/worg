@@ -20,5 +20,6 @@ export const isTimed = (t: Target): t is Extract<Target, { seconds: number }> =>
 
 /** "8", "8 @ 16kg", "30s". Used by summaries (MCP markdown, builder chips, runner labels). */
 export function formatTarget(t: Target): string {
-  throw new Error("not implemented");
+  const amount = isTimed(t) ? `${t.seconds}s` : `${t.reps}`;
+  return t.kg === undefined ? amount : `${amount} @ ${t.kg}kg`;
 }

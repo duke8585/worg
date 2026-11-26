@@ -33,8 +33,10 @@ export type BlockOf<K extends string, F extends z.ZodRawShape, P extends z.ZodRa
   kind: K;
   title?: string;
   note?: string;
-  items: ({ id: ItemId; exercise: ExerciseId } & z.infer<z.ZodObject<P>>)[];
-} & z.infer<z.ZodObject<F>>;
+  items: ({ id: ItemId; exercise: ExerciseId } & InferShape<P>)[];
+} & InferShape<F>;
+/** z.infer of an object shape, except that an empty shape adds nothing (z.infer gives Record<string, never>, which no item satisfies). */
+type InferShape<S extends z.ZodRawShape> = [keyof S] extends [never] ? unknown : z.infer<z.ZodObject<S>>;
 export type ItemOf<B extends { items: unknown[] }> = B["items"][number];
 /** Fields updateBlock may change: everything except id, kind and items. */
 export type PatchOf<B> = Partial<Omit<B, "id" | "kind" | "items">>;
@@ -86,7 +88,10 @@ export type KindSpec<K extends string, F extends z.ZodRawShape, P extends z.ZodR
   compile(block: B, lib: Library): Segment[];
   /** null = open-ended (stopwatch free block, reps-only sets). */
   estimateSeconds(block: B, lib: Library): number | null;
-  /** Lines for MCP markdown and list cards. */
+  /**
+   * Lines for MCP markdown and list cards: the block's settings line first, then exactly one line per item in item
+   * order (docToMarkdown pairs them with item ids).
+   */
   summarize(block: B, lib: Library): string[];
   /** Facet for the derived index: sets -> its mode, others -> null. */
   variant(block: B): string | null;
@@ -107,24 +112,29 @@ export type KindModule<K extends string = string, F extends z.ZodRawShape = z.Zo
 export function defineKind<K extends string, F extends z.ZodRawShape, P extends z.ZodRawShape>(
   spec: KindSpec<K, F, P>,
 ): KindModule<K, F, P> {
-  // TODO:
-  //   const item = z.object({ ...itemBase, ...spec.prescription }).strict()
-  //   const schema = z.object({ ...envelope, kind: z.literal(spec.kind), items: z.array(item).max(20), ...spec.fields })
-  //     .strict()
-  //     .superRefine((b, ctx) => spec.refine?.(b).forEach((message) => ctx.addIssue({ code: "custom", message })))
-  //   Verified 2026-11-26 (zod 4.6.7): a superRefined ZodObject works as a discriminatedUnion option.
-  //   Patch schema MUST be built from default-free field shapes: zod 4 `.partial()` keeps `.default()`, so
-  //   `{intervalSeconds: z.number().default(60)}.partial().parse({})` yields `{intervalSeconds: 60}` and every
-  //   updateBlock would silently reset defaulted fields (verified 2026-11-26). Defaults live in `spec.create` only;
-  //   `spec.fields` declares no `.default()` (enforce with a unit test that parses `{}` through every patchSchema
-  //   and expects `{}` back).
-  //   const patchSchema = z.object({ title: envelope.title, note: envelope.note, ...spec.fields }).partial().strict()
-  //   const prescriptionSchema = z.object(spec.prescription).strict()
-  //   return { ...spec, refine: undefined, applyPatch: spec.applyPatch ?? ((b, p) => ({ ...b, ...p })), schema, patchSchema, prescriptionSchema }
-  void envelope;
-  void itemBase;
-  throw new Error("not implemented");
+  const item = z.object({ ...itemBase, ...spec.prescription }).strict();
+  const schema = z
+    .object({ ...envelope, kind: z.literal(spec.kind), items: z.array(item).max(20), ...spec.fields })
+    .strict()
+    .superRefine((b, ctx) => {
+      for (const message of spec.refine?.(b as unknown as BlockOf<K, F, P>) ?? []) ctx.addIssue({ code: "custom", message });
+    });
+  // Built from default-free shapes: zod 4 `.partial()` keeps `.default()`, which would reset defaulted fields on every
+  // updateBlock. Defaults live in `spec.create` only (kinds.test.ts parses {} through every patch schema).
+  const patchSchema = z.object({ title: envelope.title, note: envelope.note, ...spec.fields }).partial().strict();
+  const prescriptionSchema = z.object(spec.prescription).strict();
+  const { refine: _refine, ...rest } = spec;
+  return {
+    ...rest,
+    applyPatch: spec.applyPatch ?? ((b, p) => ({ ...b, ...p })),
+    schema: schema as unknown as KindModule<K, F, P>["schema"],
+    patchSchema: patchSchema as unknown as KindModule<K, F, P>["patchSchema"],
+    prescriptionSchema: prescriptionSchema as unknown as KindModule<K, F, P>["prescriptionSchema"],
+  };
 }
+
+/** A structurally impossible edit (unknown id, bad patch). ops.ts turns it into an OpError naming the op. */
+export class EditRejected extends Error {}
 
 /** Item for step n when a kind cycles items A->B->C. */
 export const cycle = <T>(items: readonly T[], n: number): T => items[n % items.length]!;

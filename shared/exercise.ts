@@ -40,7 +40,9 @@ export type Equipment = z.infer<typeof EquipmentSchema>;
 
 /** The equipment values in use, sorted; the only source for suggestions. */
 export function equipmentInUse(library: Library): Equipment[] {
-  throw new Error("not implemented");
+  const inUse = new Set<Equipment>();
+  for (const e of library.values()) if (e.archivedAt === null) for (const kit of e.equipment) inUse.add(kit);
+  return [...inUse].sort();
 }
 
 /** Slug, e.g. "db-floor-press". Branded so a block-item id or workout id can't be passed where an exercise id is meant. */
@@ -81,3 +83,10 @@ export type Exercise = ExerciseInput & {
 export type Library = ReadonlyMap<ExerciseId, Exercise>;
 
 export const libraryOf = (exercises: readonly Exercise[]): Library => new Map(exercises.map((e) => [e.id, e]));
+
+/** How an exercise reads in summaries and markdown: its name, "L/R" for leftRight, "(archived)", or the bare id when unknown. */
+export function exerciseLabel(lib: Library, id: ExerciseId): string {
+  const e = lib.get(id);
+  if (!e) return id;
+  return `${e.name}${e.sideMode === "leftRight" ? " L/R" : ""}${e.archivedAt ? " (archived)" : ""}`;
+}
