@@ -107,7 +107,27 @@ Verification (2026-11-26): `tsc --strict --noEmit` over all 18 `shared/` files a
 
 ## Implementation reconciliation
 
-_Empty until implementation starts._
+U0 (tooling) and U1 (`shared/`), 2026-11-26. Every place the code departs from or adds to the sketch. None changes a public signature that callers in `worker/` or `src/` depend on except item 1 (an import path); all are additions or choices inside a body, so the shared contract (one schema, one op semantics, one filler path, kind-blind player) still holds and `tsc` over `worker/` and `src/` still passes.
+
+1. `compileProgram` moved from `runner/program.ts` to `runner/compile.ts`. Kind modules import `countdownCues` from `program.ts`, and `program.ts` imported the registry, so loading a kind module first evaluated the registry before that kind existed (a crash in tests). `program.ts` now imports no kind and no registry.
+2. `BlockOf` infers an empty shape as nothing (`InferShape`). `z.infer` of an empty object shape is `Record<string, never>`, which made `free` and `timed` items unassignable.
+3. `IndexRow` gained `itemId`, because `workout_exercises` has `item_id` in its primary key.
+4. `upcast.ts` exports `STEPS` (for the contiguity test) and `upcast(json, steps, target)` (the chain alone, testable with fake steps). A newer doc throws `NewerDocError`, a subclass of `StoredDocError`, so callers can tell "reload" from "corrupt".
+5. `kinds/kind.ts` exports `EditRejected`. Registry helpers throw it for an impossible edit; `applyOps` turns only that class into an op-indexed error and rethrows anything else, so a bug stays a bug.
+6. Added helpers: `exerciseLabel(lib, id)` in `exercise.ts` (name, "L/R", "(archived)", or the bare id), `lineOf` and `isLeftRight` in `runner/program.ts`.
+7. `summarize` contract: the settings line first, then exactly one line per item in order. `docToMarkdown` pairs those lines with item ids.
+8. `setItemPrescription` (and so the `setPrescription` op) merges over the item's current prescription before the strict parse, so `{ exercise, sets: 5 }` in authoring form and `{ targets }` alone in an op both work.
+9. `buildDoc` parses its input with `WorkoutDocInputSchema` first; invalid meta returns `opIndex: -1`. Otherwise block i is op i.
+10. `sets` timed targets are not doubled for leftRight. The sketch's compile TODO said `seconds * 2`, which contradicts the owner decision that durations are always the total. A drop chain is always a no-clock, tap-ended segment with the chain in `Line.drops`.
+11. `emom` halfway cue: for a leftRight item with a seconds target it sits at half the target, not half the interval; a reps target gets none. The side switch belongs to the work, not to the minute.
+12. Rest segments carry no lines; the runner previews the next segment through `view().next`.
+13. `Cue.at` is seconds since the segment's clock started, and `firedUpTo` holds the seconds already checked. A tick that crosses segments returns only the cues of the last segment that had any due, at most one per sound.
+14. Player: every event first catches the clock up to its `now`. `back` restarts the previous segment. Paused and waiting-for-tap are told apart without a new state field (waiting means a tap-start segment whose clock never ran).
+15. Defaults the sketch left open: `amrap` 12 minutes, 10 reps per item.
+16. `equipmentInUse` excludes archived exercises.
+17. `randomPick` takes one exclude set and returns fewer than `count` rather than repeat. `fillOp` does the fallback: first excluding the whole workout, then only the target block plus the first picks.
+18. Registry dispatch casts once to a loosely typed module view (`mod(kind)`) instead of the sketch's generic `mod<K>(b)`. Still one cast.
+19. U0 placeholders `worker/index.ts`, `src/main.tsx` and `index.html` exist so `vite build` and `wrangler` have entries. The D1 spike runs on Miniflare's D1 directly; fridge-door's `fakeD1` wraps `node:sqlite` with its own BEGIN/ROLLBACK and so could not prove D1 semantics.
 
 ## Open questions and risks
 
@@ -117,7 +137,7 @@ _Empty until implementation starts._
 4. ~~Equipment enum vs free text~~ Resolved 2026-11-26 (owner): free text normalized to a slug; suggestions derived from values in use (`equipmentInUse`).
 5. ~~AMRAP cues~~ Resolved 2026-11-26 (owner): one halfway beep, then 3-2-1 and end. The `switch` cue became a generic `halfway` cue serving both side switches and AMRAP pacing.
 6. ~~zod 4 refined union options~~ Verified 2026-11-26 (zod 4.6.7): they work.
-7. [unverified] D1 batch atomicity and serialization as relied on by the guarded-batch concurrency scheme (fridge-door relies on the same).
+7. ~~D1 batch atomicity~~ Verified 2026-11-26 against Miniflare D1 (`test/worker/d1Spike.test.ts`): a batch whose last statement fails rolls back the earlier ones, and of two concurrent writers on one expected version exactly one wins while the loser's token-guarded DELETE/INSERT change 0 rows (25 rounds). With the guard removed the test fails. Production D1 is not exercised.
 8. Risk: per-op validation on the client during drag might feel slow on old phones. Measure with a 30-block doc before optimizing.
 
 ## Next implementation step
