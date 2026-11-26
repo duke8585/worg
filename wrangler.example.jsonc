@@ -1,0 +1,45 @@
+// Copy to wrangler.jsonc (gitignored) and replace every <...> value.
+// `npm run dev` and `npm run build` copy this file when there is no wrangler.jsonc; local dev works with the
+// placeholders as they are.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "worg",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-10-01",
+  // nodejs_compat: the MCP handler (agents/mcp/server) uses node:async_hooks.
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "assets": {
+    "binding": "ASSETS",
+    // SPA: unknown paths fall back to index.html.
+    // run_worker_first: true sends EVERY request (assets included) through the Worker, so the
+    // login check also covers the JS/CSS/shell. The Worker forwards non-/api requests to
+    // env.ASSETS, which still applies the SPA fallback.
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true
+  },
+  "vars": {
+    // The household: users and their logins (public, not secrets).
+    "LOGINS": {
+      "alice": { "google": "alice@example.com", "github": "1234567" },
+      "bob": { "google": "bob@example.com" }
+    },
+    // Public URL of the MCP endpoint, the URL pasted into claude.ai. OAuth tokens are bound to it.
+    "MCP_RESOURCE": "https://worg.<your-subdomain>.workers.dev/mcp"
+  },
+  // MCP OAuth clients, grants and tokens (workers-oauth-provider).
+  // `npx wrangler kv namespace create worg-oauth` prints the id.
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "<kv namespace id>" }],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      // `npx wrangler d1 create worg` prints the database_id.
+      "database_name": "worg",
+      "database_id": "<d1 database id>",
+      "migrations_dir": "migrations"
+    }
+  ]
+  // Secrets (not in this file): SESSION_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
+  // GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET.
+}
