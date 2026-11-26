@@ -6,8 +6,8 @@
  * kind-agnostic and live once in workout/ops.ts. A kind only answers what those generic ops cannot:
  * "what does a fresh item look like in this block?", "how does this block play?".
  *
- * Internal to shared/kinds. Outside code reaches kinds only through registry.ts (eslint
- * no-restricted-imports, see module-map.md), so nobody writes `switch (block.kind)` elsewhere.
+ * Internal to shared/kinds. Outside code reaches kinds only through registry.ts (biome
+ * noRestrictedImports, see module-map.md), so nobody writes `switch (block.kind)` elsewhere.
  */
 import { z } from "zod";
 import { type ExerciseId, ExerciseIdSchema, type Library } from "../exercise";

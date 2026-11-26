@@ -6,7 +6,11 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!!**/dist", "!**/package-lock.json"]
+    "includes": [
+      "**",
+      "!!**/dist",
+      "!**/package-lock.json"
+    ]
   },
   "formatter": {
     "enabled": true,
@@ -36,5 +40,75 @@
         "organizeImports": "on"
       }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": [
+        "**",
+        "!shared/kinds/**",
+        "!worker/**",
+        "!src/**",
+        "!test/**"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**/kinds/free",
+                      "**/kinds/timed",
+                      "**/kinds/emom",
+                      "**/kinds/amrap",
+                      "**/kinds/sets"
+                    ],
+                    "message": "Kind modules are internal to shared/kinds. Use the registry (shared/kinds/registry.ts)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "worker/**",
+        "src/**"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**/kinds/free",
+                      "**/kinds/timed",
+                      "**/kinds/emom",
+                      "**/kinds/amrap",
+                      "**/kinds/sets"
+                    ],
+                    "message": "Kind modules are internal to shared/kinds. Use the registry (shared/kinds/registry.ts)."
+                  },
+                  {
+                    "group": [
+                      "**/workout/doc"
+                    ],
+                    "importNamePattern": "WorkoutDocSchema",
+                    "message": "Stored docs are read only through readDoc (shared/workout/upcast.ts), which upcasts before parsing."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

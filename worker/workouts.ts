@@ -15,7 +15,8 @@
  * expected version also lands on expected + 1, so a version guard would let the loser's index statements run
  * against the winner's doc. The token is unique per write, so only the writer whose UPDATE matched passes.
  * Relies on a D1 batch running as one serialized transaction (fridge-door's writeContent relies on
- * the same). [unverified against D1 docs; settle with a two-writer test under `wrangler dev` before trusting it]
+ * the same). Verified on Miniflare's D1 by test/worker/d1Spike.test.ts (rollback, and one winner over 25 races); not yet
+ * run against production D1.
  */
 import type { Library } from "../shared/exercise";
 import type { BlockId } from "../shared/kinds/kind";

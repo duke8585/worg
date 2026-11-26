@@ -52,9 +52,9 @@ src/                            SPA (React + idb, like fridge-door)
 
 ## Enforced boundaries
 
-- `shared/kinds/*.ts` (except `registry.ts`, `kind.ts` types) is importable only from `shared/kinds/registry.ts`: eslint `no-restricted-imports` with a pattern on `**/kinds/{free,timed,emom,amrap,sets}`. Everything else uses registry functions, so no file outside `shared/kinds` switches on `block.kind` to get behaviour (narrowing for display is fine).
-- `WorkoutDocSchema.parse` on stored JSON is banned outside `upcast.ts` (lint rule on the identifier in `worker/` and `src/store/`); `readDoc` is the one entry.
-- Writes to `workouts`, `workout_revisions`, `workout_exercises` exist only in `worker/workouts.ts` (grep-able test: no other file contains those table names in an INSERT/UPDATE/DELETE).
+- `shared/kinds/*.ts` (except `registry.ts`, `kind.ts` types) is importable only from `shared/kinds/registry.ts`: biome `noRestrictedImports` (biome.json overrides) on `**/kinds/{free,timed,emom,amrap,sets}`. Tests are exempt, since kind unit tests need the module. Everything else uses registry functions, so no file outside `shared/kinds` switches on `block.kind` to get behaviour (narrowing for display is fine).
+- Stored JSON is parsed only by `readDoc` (`upcast.ts`): biome bans importing `WorkoutDocSchema` anywhere in `worker/` and `src/`. `WorkoutDocInputSchema` (for incoming docs) stays importable.
+- Writes to `workouts`, `workout_revisions`, `workout_exercises` exist only in `worker/workouts.ts`: `test/boundaries.test.ts` fails when another file under `worker/`, `src/` or `shared/` contains an INSERT/UPDATE/DELETE on those tables.
 
 ## Adding a block kind
 
