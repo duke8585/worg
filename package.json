@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "predev": "test -f wrangler.jsonc || cp wrangler.example.jsonc wrangler.jsonc; npm run db:migrate",
+    "predev": "test -f wrangler.jsonc || cp wrangler.example.jsonc wrangler.jsonc; test -f .dev.vars || cp .dev.vars.example .dev.vars; npm run db:migrate",
     "dev": "vite",
     "build": "test -f wrangler.jsonc || cp wrangler.example.jsonc wrangler.jsonc; vite build",
     "preview": "vite preview",
