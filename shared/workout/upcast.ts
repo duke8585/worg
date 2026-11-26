@@ -22,7 +22,7 @@ import { CURRENT_SCHEMA_VERSION, type WorkoutDoc, WorkoutDocSchema } from "./doc
 type Json = Record<string, unknown>;
 
 /** Step to version N, keyed by N. Contiguous from 2 to CURRENT_SCHEMA_VERSION (asserted by a unit test). */
-const STEPS: Record<number, (doc: Json) => Json> = {};
+export const STEPS: Readonly<Record<number, (doc: Json) => Json>> = {};
 
 export class StoredDocError extends Error {
   constructor(
@@ -33,21 +33,36 @@ export class StoredDocError extends Error {
   }
 }
 
+/** The doc was written by a newer build than this one: the SPA should prompt to reload, not report corruption. */
+export class NewerDocError extends StoredDocError {}
+
 /**
  * Upcast then validate. Throws StoredDocError for a version newer than this build knows (an old
  * cached SPA reading a doc written by a newer Worker: the SPA should prompt to reload) or for a doc
  * that fails validation after upcasting (a bug; never silently dropped).
  */
 export function readDoc(json: unknown): WorkoutDoc {
-  // TODO: v = json.schemaVersion; if v > CURRENT -> StoredDocError("newer"); for n in v+1..CURRENT: json = STEPS[n](json)
-  //       return WorkoutDocSchema.parse(json)  (wrap ZodError into StoredDocError)
-  void STEPS;
-  void CURRENT_SCHEMA_VERSION;
-  void WorkoutDocSchema;
-  throw new Error("not implemented");
+  const parsed = WorkoutDocSchema.safeParse(upcast(json, STEPS, CURRENT_SCHEMA_VERSION));
+  if (!parsed.success) throw new StoredDocError(`stored workout is invalid: ${parsed.error.message}`, (json as Json).schemaVersion);
+  return parsed.data;
+}
+
+/** The step chain alone, over plain JSON; readDoc runs it with the real STEPS. Exported so the chain is testable with fake steps. */
+export function upcast(json: unknown, steps: Readonly<Record<number, (doc: Json) => Json>>, target: number): Json {
+  if (typeof json !== "object" || json === null || Array.isArray(json)) throw new StoredDocError("stored workout is not an object", undefined);
+  const v = (json as Json).schemaVersion;
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 1) throw new StoredDocError(`stored workout has no valid schemaVersion (${String(v)})`, v);
+  if (v > target) throw new NewerDocError(`stored workout is schemaVersion ${v}, newer than this app (${target}); reload to update`, v);
+  let doc = json as Json;
+  for (let n = v + 1; n <= target; n++) {
+    const step = steps[n];
+    if (!step) throw new StoredDocError(`no upcast step to schemaVersion ${n}`, v);
+    doc = step(doc);
+  }
+  return doc;
 }
 
 /** Helper for steps: apply `f` to every block of one kind, as plain JSON. */
 export function mapBlocks(doc: Json, kind: string, f: (block: Json) => Json): Json {
-  throw new Error("not implemented");
+  return { ...doc, blocks: (doc.blocks as Json[]).map((b) => (b.kind === kind ? f(b) : b)) };
 }

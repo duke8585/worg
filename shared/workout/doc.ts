@@ -12,7 +12,7 @@
  */
 import { z } from "zod";
 import { type ExerciseId, ExerciseIdSchema, type Library } from "../exercise";
-import { type Block, BlockKindSchema, BlockSchema } from "../kinds/registry";
+import { type Block, BlockKindSchema, BlockSchema, blockPublishProblems } from "../kinds/registry";
 
 export const CURRENT_SCHEMA_VERSION = 1 as const;
 
@@ -31,9 +31,17 @@ export const WorkoutDocSchema = z
   })
   .strict()
   .superRefine((doc, ctx) => {
-    // TODO: block ids unique; item ids unique across the WHOLE doc (ops address items by id alone).
-    void doc;
-    void ctx;
+    // Item ids are unique across the WHOLE doc: ops address items by id alone.
+    const blocks = new Set<string>();
+    const items = new Set<string>();
+    for (const b of doc.blocks) {
+      if (blocks.has(b.id)) ctx.addIssue({ code: "custom", message: `duplicate block id ${b.id}` });
+      blocks.add(b.id);
+      for (const i of b.items) {
+        if (items.has(i.id)) ctx.addIssue({ code: "custom", message: `duplicate item id ${i.id}` });
+        items.add(i.id);
+      }
+    }
   });
 export type WorkoutDoc = z.infer<typeof WorkoutDocSchema>;
 export type WorkoutMeta = Pick<WorkoutDoc, "name" | "focus" | "notes">;
@@ -73,17 +81,22 @@ export type DocProblem = { blockId?: Block["id"]; message: string };
  * every referenced exercise exists (archived is allowed: decisions.md, it renders as archived).
  */
 export function checkPublishable(doc: WorkoutDoc, lib: Library): { ok: true; doc: PublishableDoc } | { ok: false; problems: DocProblem[] } {
-  throw new Error("not implemented");
+  const problems: DocProblem[] = [];
+  if (doc.blocks.length === 0) problems.push({ message: "add at least one block" });
+  for (const b of doc.blocks) for (const message of blockPublishProblems(b, lib)) problems.push({ blockId: b.id, message });
+  const unknown = unknownExercises(doc, lib);
+  if (unknown.length > 0) problems.push({ message: `unknown exercises: ${unknown.join(", ")}` });
+  return problems.length === 0 ? { ok: true, doc: doc as PublishableDoc } : { ok: false, problems };
 }
 
 /** Exercise ids the doc references, in order of first use. Used by the index, fillers' no-dupe rule and reference checks. */
 export function exerciseIds(doc: WorkoutDoc): ExerciseId[] {
-  throw new Error("not implemented");
+  return [...new Set(doc.blocks.flatMap((b) => b.items.map((i) => i.exercise)))];
 }
 
 /** Ids not in the library at all (typos, never-existed). Writes reject these; archived ids are fine. */
 export function unknownExercises(doc: WorkoutDoc, lib: Library): ExerciseId[] {
-  throw new Error("not implemented");
+  return exerciseIds(doc).filter((id) => !lib.has(id));
 }
 
 export const emptyDoc = (m: WorkoutMeta): WorkoutDoc => ({ schemaVersion: CURRENT_SCHEMA_VERSION, ...m, blocks: [] });
