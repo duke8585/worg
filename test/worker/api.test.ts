@@ -146,6 +146,18 @@ describe("REST", () => {
     expect(await body(await call("/api/workouts?layer=draft"))).toEqual([]);
   });
 
+  it("archive and unarchive, with archived workouts findable on request", async () => {
+    const w = await created();
+    await call(`/api/workouts/${w.id}/publish`, json("POST", { expectedVersion: 1 }));
+    expect(await body(await call(`/api/workouts/${w.id}/archive`, json("POST", { expectedVersion: 2 })))).toMatchObject({ workout: { version: 3, archivedAt: expect.any(String) } });
+    expect(await body(await call("/api/workouts"))).toEqual([]);
+    expect((await body(await call("/api/workouts?include_archived=true"))).map((x: { id: string }) => x.id)).toEqual(["upper-a"]);
+    expect((await call(`/api/workouts/${w.id}/unarchive`, json("POST", { expectedVersion: 2 }))).status).toBe(409);
+    const u = await call(`/api/workouts/${w.id}/unarchive`, json("POST", { expectedVersion: 3 }));
+    expect(await body(u)).toMatchObject({ workout: { version: 4, archivedAt: null } });
+    expect((await body(await call("/api/workouts"))).map((x: { id: string }) => x.id)).toEqual(["upper-a"]);
+  });
+
   it("sessions: person from the login, replay is a duplicate, wrong revision is 422", async () => {
     const w = await created();
     const pub = await body(await call(`/api/workouts/${w.id}/publish`, json("POST", { expectedVersion: 1 })));
@@ -277,6 +289,7 @@ describe("MCP", () => {
     const tools = result.tools as { name: string; description: string }[];
     expect(tools.map((t) => t.name).sort()).toEqual([
       "archive_exercise",
+      "archive_workout",
       "create_workout",
       "discard_draft",
       "edit_workout",
@@ -288,6 +301,7 @@ describe("MCP", () => {
       "put_exercise",
       "search_exercises",
       "search_workouts",
+      "unarchive_workout",
     ]);
     const edit = tools.find((t) => t.name === "edit_workout")!;
     expect(edit.description).toContain("### Sets");
@@ -331,6 +345,20 @@ describe("MCP", () => {
     expect(found.data.workouts).toMatchObject([{ id: "upper-a", has_draft: false }]);
     const ex = await tool(token, "get_exercise", { id: "pull-up" });
     expect(ex.data.used_by).toEqual([{ id: "upper-a", name: "Upper A", layer: "published" }]);
+  });
+
+  it("archive_workout and unarchive_workout round trip; search_workouts finds archived ones on request", async () => {
+    const token = await connect("alice");
+    await tool(token, "create_workout", { workout: UPPER_A });
+    await tool(token, "publish_workout", { id: "upper-a", expected_version: 1 });
+    const a = await tool(token, "archive_workout", { id: "upper-a", expected_version: 2 });
+    expect(a.data).toMatchObject({ version: 3, status: "archived" });
+    expect((await tool(token, "search_workouts", {})).data.workouts).toEqual([]);
+    const found = await tool(token, "search_workouts", { include_archived: true });
+    expect(found.data.workouts).toMatchObject([{ id: "upper-a", archived: true }]);
+    const u = await tool(token, "unarchive_workout", { id: "upper-a", expected_version: 3 });
+    expect(u.data).toMatchObject({ version: 4, status: "published" });
+    expect((await tool(token, "search_workouts", {})).data.workouts).toMatchObject([{ id: "upper-a", archived: false }]);
   });
 
   it("create_workout names the failing block", async () => {

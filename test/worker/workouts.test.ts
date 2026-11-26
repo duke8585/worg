@@ -233,6 +233,30 @@ describe("archive", () => {
   });
 });
 
+describe("unarchive", () => {
+  it("restores an archived published workout to the run list, idempotently", async () => {
+    const w = await createUpperA();
+    okView(await store.publish(w.id, 1));
+    okView(await store.archive(w.id, 2));
+    expect(await store.unarchive(w.id, 2)).toMatchObject({ ok: false, reason: "conflict", current: { version: 3 } });
+    const u = okView(await store.unarchive(w.id, 3));
+    expect(u).toMatchObject({ version: 4, archivedAt: null, published: { doc: { name: "Upper A" } } });
+    expect((await store.list({ layer: "published" })).map((x) => x.id)).toEqual([w.id]);
+    expect(okView(await store.unarchive(w.id, 3)).version).toBe(4);
+    expect(await store.unarchive("nope", 1)).toEqual({ ok: false, reason: "not_found" });
+  });
+
+  it("brings back a never-published workout that discard archived, as a draft", async () => {
+    const w = await createUpperA();
+    okView(await store.discardDraft(w.id, 1));
+    expect((await store.list({ layer: "draft", includeArchived: true })).map((x) => x.archivedAt !== null)).toEqual([true]);
+    const u = okView(await store.unarchive(w.id, 2));
+    expect(u).toMatchObject({ version: 3, archivedAt: null, published: null, draft: { doc: { name: "Upper A" } } });
+    expect((await store.list({ layer: "draft" })).map((x) => x.id)).toEqual([w.id]);
+    expect(await indexOf(w.id)).toEqual(expectedIndex({ draft: u.draft!.doc }));
+  });
+});
+
 describe("list", () => {
   it("filters by layer, exercise, kind + variant and name words", async () => {
     const upper = await createUpperA();
@@ -249,6 +273,9 @@ describe("list", () => {
     expect(await ids({ layer: "draft", query: "anti" })).toEqual([other.id]);
     expect(await ids({ layer: "published", query: "upper a" })).toEqual(["upper-a"]);
     expect(await ids({ layer: "published", query: "lower" })).toEqual([]);
+    okView(await store.archive(upper.id, 2));
+    expect(await ids({ layer: "published" })).toEqual([]);
+    expect(await ids({ layer: "published", includeArchived: true, kind: "sets" })).toEqual(["upper-a"]);
   });
 });
 

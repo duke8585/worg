@@ -47,7 +47,15 @@ export type WriteResult =
   | { ok: false; reason: "invalid_op"; error: OpError }
   | { ok: false; reason: "not_publishable"; problems: DocProblem[] };
 
-export type WorkoutFilter = { layer: "published" | "draft"; exercise?: string; kind?: string; variant?: string; query?: string };
+export type WorkoutFilter = {
+  layer: "published" | "draft";
+  exercise?: string;
+  kind?: string;
+  variant?: string;
+  query?: string;
+  /** Also list archived workouts, so they can be found and restored. Default: live only. */
+  includeArchived?: boolean;
+};
 
 export type WorkoutStore = {
   get(id: string): Promise<WorkoutView | null>;
@@ -74,6 +82,8 @@ export type WorkoutStore = {
   discardDraft(id: string, expectedVersion: number): Promise<WriteResult>;
   /** Soft delete. Idempotent: archiving an archived workout writes nothing. */
   archive(id: string, expectedVersion: number): Promise<WriteResult>;
+  /** Undo archive (and a discard of a never-published workout). Idempotent: unarchiving a live workout writes nothing. */
+  unarchive(id: string, expectedVersion: number): Promise<WriteResult>;
   /** Rebuild workout_exercises from all docs. Admin/maintenance after an index-shape change. */
   rebuildIndex(): Promise<{ rows: number }>;
 };
@@ -192,7 +202,8 @@ export function workoutStore(db: D1Database, actor: Actor, loadLibrary: () => Pr
     get,
 
     async list(filter) {
-      const where = [filter.layer === "published" ? "w.published_doc IS NOT NULL" : "w.draft_doc IS NOT NULL", "w.archived_at IS NULL"];
+      const where = [filter.layer === "published" ? "w.published_doc IS NOT NULL" : "w.draft_doc IS NOT NULL"];
+      if (!filter.includeArchived) where.push("w.archived_at IS NULL");
       const params: unknown[] = [];
       if (filter.exercise !== undefined) {
         where.push("w.id IN (SELECT workout_id FROM workout_exercises WHERE layer = ? AND exercise_id = ?)");
@@ -324,6 +335,18 @@ export function workoutStore(db: D1Database, actor: Actor, loadLibrary: () => Pr
       const token = crypto.randomUUID();
       const [first] = await db.batch([
         db.prepare("UPDATE workouts SET archived_at = ?3, version = version + 1, write_token = ?2 WHERE id = ?1 AND version = ?4").bind(id, token, now(), expectedVersion),
+      ]);
+      return settled(id, first!.meta.changes === 1);
+    },
+
+    async unarchive(id, expectedVersion) {
+      const r = await row(id);
+      if (!r) return { ok: false, reason: "not_found" };
+      if (r.archived_at === null) return { ok: true, view: toView(r) };
+      if (r.version !== expectedVersion) return { ok: false, reason: "conflict", current: toView(r) };
+      const token = crypto.randomUUID();
+      const [first] = await db.batch([
+        db.prepare("UPDATE workouts SET archived_at = NULL, version = version + 1, write_token = ?2 WHERE id = ?1 AND version = ?3").bind(id, token, expectedVersion),
       ]);
       return settled(id, first!.meta.changes === 1);
     },

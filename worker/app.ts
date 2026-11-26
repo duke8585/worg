@@ -136,7 +136,8 @@ app.get("/workouts", async (c) => {
   const layer = c.req.query("layer") ?? "published";
   if (layer !== "published" && layer !== "draft") return c.json({ error: "validation", issues: [{ path: "layer", message: "published or draft" }] }, 400);
   const q = (k: string) => c.req.query(k) || undefined;
-  return c.json(await c.get("store").list({ layer, exercise: q("exercise"), kind: q("kind"), variant: q("variant"), query: q("q") }));
+  const includeArchived = c.req.query("include_archived") === "true";
+  return c.json(await c.get("store").list({ layer, exercise: q("exercise"), kind: q("kind"), variant: q("variant"), query: q("q"), includeArchived }));
 });
 
 app.get("/workouts/:id", async (c) => {
@@ -172,6 +173,12 @@ app.post("/workouts/:id/archive", async (c) => {
   const body = await parseBody(c, Versioned);
   if (!body.ok) return body.res;
   return written(c, await c.get("store").archive(c.req.param("id"), body.data.expectedVersion));
+});
+
+app.post("/workouts/:id/unarchive", async (c) => {
+  const body = await parseBody(c, Versioned);
+  if (!body.ok) return body.res;
+  return written(c, await c.get("store").unarchive(c.req.param("id"), body.data.expectedVersion));
 });
 
 /** Maintenance after an index-shape change (migrations/0001_init.sql, workout_exercises). Safe to rerun. */

@@ -138,15 +138,18 @@ U2 (`worker/`), 2026-11-26. The store signatures in the `workouts.ts` sketch are
 24. Discard on a never-published workout keeps `draft_doc` (the CHECK needs content) and sets `archived_at`; a second discard is a no-op.
 25. `rebuildIndex` changes no workout row, so it guards each workout's statements on that row's current `write_token`: a write that lands during the rebuild changes the token and the rebuild skips that workout (the write rebuilt its own rows).
 26. The `kind`/`variant` filter of `list` reads the index, which has one row per item, so a block without items is invisible to it. Drafts with empty blocks are the only case.
-27. Edits on an archived workout are allowed and leave it archived. There is no unarchive path yet (see open question 9).
+27. Edits on an archived workout are allowed and leave it archived (restore it with unarchive, item 36).
 28. The sketch's server instructions pointed at "get_workout's `kinds`". get_workout returns no kinds; the reference lives in the create_workout and edit_workout descriptions and the `worg://kinds` resource. `worg://muscle-groups` and `worg://equipment` (derived from the library) are implemented as the sketch's TODO said.
 29. MCP results: every workout read or write returns one shape (`describeWorkout`): `version`, `status`, the editable doc as JSON and as markdown with ids, estimated minutes, the draft's publish problems, the published revision (with its own markdown only when a draft differs). Conflicts carry the same shape as `current`. `list_sessions` adds `workout_name` and defaults `since` to 30 days ago; REST has no default.
 30. REST error mapping: 400 `validation` with zod issue paths (`ops.2.blockId` names the op), 404, 409 `conflict` with `current`, 422 `invalid_op` with `opIndex` and `message` from ops.ts, 422 `not_publishable` with `problems`, 503 `newer_doc` for `NewerDocError`, 500 `corrupt_doc` for any other `StoredDocError`. Sessions answer 201 new, 200 duplicate, 422 `revision_mismatch`.
 31. REST routes beyond the module map's list: `GET /api/snapshot` (library with archived exercises plus every live workout, for the offline cache), exercise create/replace/archive (the MCP tools need the same functions anyway), and `POST /api/admin/reindex`. There is no REST fill route: the builder runs the shared fillers itself and sends the resulting `addItems` op.
 32. Auth is fridge-door's without the `IMPORT_TOKEN` bearer routes. worg has no `shared/schema`, so `User`/`UserSchema` live in `worker/session.ts`; cookies are `worg_session`/`worg_oauth_state`. `.dev.vars.example` (SESSION_SECRET, DEV_LOGIN, MCP_RESOURCE) is new and `predev` copies it, as in fridge-door.
 33. Exercise search runs the shared `searchExercises` over the loaded library (no SQL search). It skips archived exercises, so `include_archived` searches the archived ones as a second library and lists them after the active hits. A replace in the same millisecond as the previous write moves `updated_at` forward by 1 ms so the concurrency token still changes.
-34. No `archive_workout` MCP tool: it is not in the agreed surface, and discard covers the never-published case. REST has `POST /api/workouts/:id/archive`.
+34. ~~No `archive_workout` MCP tool~~ Superseded by item 37 (owner, 2026-11-26).
 35. Worker tests run the worker code in node against Miniflare's D1 and KV (`test/worker/miniflare.ts`), not fridge-door's fakes; `vitest.config.ts` aliases `cloudflare:workers` as fridge-door does so `workers-oauth-provider` loads in node.
+36. `workoutStore.unarchive(id, expectedVersion)` (owner, 2026-11-26): same version/write_token protocol as archive, idempotent (a live workout returns ok and nothing is written). It clears `archived_at` only, so the published version and any draft come back as they were; a never-published workout that discard archived returns as a draft. REST `POST /api/workouts/:id/unarchive` and MCP `unarchive_workout`.
+37. MCP `archive_workout` (owner, 2026-11-26), for published and unpublished workouts, described as hiding from lists and reversible with `unarchive_workout`. `discard_draft`'s description now says the archived workout can be restored that way.
+38. Archived workouts are findable: `WorkoutFilter.includeArchived` (default false), exposed as `include_archived` on `search_workouts` (rows carry `archived`) and `GET /api/workouts?include_archived=true`. An archived workout appears in the layer(s) it has content in, so a discarded never-published one is found with layer `draft`.
 
 ## Open questions and risks
 
@@ -158,7 +161,7 @@ U2 (`worker/`), 2026-11-26. The store signatures in the `workouts.ts` sketch are
 6. ~~zod 4 refined union options~~ Verified 2026-11-26 (zod 4.6.7): they work.
 7. ~~D1 batch atomicity~~ Verified 2026-11-26 against Miniflare D1 (`test/worker/d1Spike.test.ts`): a batch whose last statement fails rolls back the earlier ones, and of two concurrent writers on one expected version exactly one wins while the loser's token-guarded DELETE/INSERT change 0 rows (25 rounds). With the guard removed the test fails. Production D1 is not exercised.
 8. Risk: per-op validation on the client during drag might feel slow on old phones. Measure with a 30-block doc before optimizing.
-9. Open (U2): an archived workout (discarded before its first publish, or archived) has no way back yet. decisions.md calls it recoverable; an `unarchive` store method and a REST/MCP entry point are needed before that holds.
+9. ~~Archived workouts have no way back~~ Resolved 2026-11-26 (owner): unarchive in the store, REST and MCP, and archived workouts are findable with `include_archived` (items 36-38).
 
 ## Next implementation step
 

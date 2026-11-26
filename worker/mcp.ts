@@ -215,7 +215,7 @@ export function createWorgServer({ db, user, store, library }: McpContext): McpS
     "search_workouts",
     {
       description:
-        "List workouts. layer 'published' = the run list, 'draft' = workouts with a pending draft (new or being edited). Filters AND together: name/focus words, an exercise id used anywhere, a block kind, a variant (the sets mode: straight, pyramid, drop; e.g. kind 'sets' + variant 'drop' = workouts with a drop set), and max_minutes (estimated; open-ended workouts are left out).",
+        "List workouts. layer 'published' = the run list, 'draft' = workouts with a pending draft (new or being edited). Archived workouts are left out unless include_archived (each row says `archived`); use that to find one to restore with unarchive_workout. Filters AND together: name/focus words, an exercise id used anywhere, a block kind, a variant (the sets mode: straight, pyramid, drop; e.g. kind 'sets' + variant 'drop' = workouts with a drop set), and max_minutes (estimated; open-ended workouts are left out).",
       inputSchema: z.object({
         layer: z.enum(["published", "draft"]).default("published"),
         query: z.string().max(200).optional(),
@@ -223,11 +223,12 @@ export function createWorgServer({ db, user, store, library }: McpContext): McpS
         kind: BlockKindSchema.optional(),
         variant: z.string().optional(),
         max_minutes: z.number().int().positive().optional(),
+        include_archived: z.boolean().default(false),
       }),
       annotations: READ,
     },
-    async ({ layer, query, exercise, kind, variant, max_minutes }) => {
-      const [views, lib] = await Promise.all([store.list({ layer, query, exercise, kind, variant }), library()]);
+    async ({ layer, query, exercise, kind, variant, max_minutes, include_archived }) => {
+      const [views, lib] = await Promise.all([store.list({ layer, query, exercise, kind, variant, includeArchived: include_archived }), library()]);
       const rows = views.map((v) => {
         const doc = layer === "published" ? v.published!.doc : v.draft!.doc;
         return {
@@ -237,6 +238,7 @@ export function createWorgServer({ db, user, store, library }: McpContext): McpS
           version: v.version,
           has_draft: v.draft !== null,
           published: v.published !== null,
+          archived: v.archivedAt !== null,
           estimated_minutes: minutes(estimateSeconds(doc, lib)),
           blocks: doc.blocks.map((b) => [b.title, kindLabel(b.kind), blockVariant(b)].filter(Boolean).join(" ")),
         };
@@ -326,11 +328,32 @@ export function createWorgServer({ db, user, store, library }: McpContext): McpS
     "discard_draft",
     {
       description:
-        "Throw away the draft; the published version stays as it is. On a workout that was never published there is nothing to fall back to, so this archives the workout instead (it leaves the lists but is not deleted).",
+        "Throw away the draft; the published version stays as it is. On a workout that was never published there is nothing to fall back to, so this archives the workout instead: it leaves the lists, and unarchive_workout restores it as a draft.",
       inputSchema: z.object({ id: WorkoutId, expected_version: Version }),
       annotations: { ...WRITE, destructiveHint: true },
     },
     async ({ id, expected_version }) => written(id, await store.discardDraft(id, expected_version), await library()),
+  );
+
+  server.registerTool(
+    "archive_workout",
+    {
+      description:
+        "Archive a workout, published or not: it disappears from the run list and the drafts list, but nothing is deleted (revisions and sessions stay). Reversible with unarchive_workout. Archiving an archived workout is a no-op.",
+      inputSchema: z.object({ id: WorkoutId, expected_version: Version }),
+      annotations: { ...WRITE, destructiveHint: true },
+    },
+    async ({ id, expected_version }) => written(id, await store.archive(id, expected_version), await library()),
+  );
+  server.registerTool(
+    "unarchive_workout",
+    {
+      description:
+        "Restore an archived workout (archived with archive_workout, or a never-published draft that discard_draft archived) to the lists as it was: its published version and draft come back unchanged. Find archived workouts with search_workouts include_archived. Unarchiving a live workout is a no-op.",
+      inputSchema: z.object({ id: WorkoutId, expected_version: Version }),
+      annotations: WRITE,
+    },
+    async ({ id, expected_version }) => written(id, await store.unarchive(id, expected_version), await library()),
   );
 
   // ---- sessions ----
