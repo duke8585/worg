@@ -1,0 +1,79 @@
+/**
+ * What a timer plays. Kinds compile blocks into Segments; the player (player.ts) plays Segments and
+ * never sees a kind. Adding a kind therefore never touches the player or the runner UI, as long as
+ * the kind's behaviour is expressible as segments. Every current kind is:
+ *
+ *   timed  -> work countdown, rest countdown, ... (auto-advance)
+ *   emom   -> one 60s countdown per minute, showing that minute's item (auto)
+ *   amrap  -> one countdown over the whole block, showing all items, with a tap round counter
+ *   free   -> one countdown-to-target or stopwatch, ends on tap
+ *   sets   -> work (no clock, ends on tap "done") then rest (countdown, starts on tap), per set
+ */
+import type { ExerciseId } from "../exercise";
+import type { BlockId } from "../kinds/kind";
+import type { Target } from "../target";
+
+export type Clock =
+  | { type: "countdown"; seconds: number }
+  /** Counts up. `targetSeconds` beeps once when reached but does not end the segment. */
+  | { type: "stopwatch"; targetSeconds?: number }
+  /** No clock: a reps set. */
+  | { type: "none" };
+
+export type Cue =
+  /** Side switch for leftRight exercises (EB's halfway beep). */
+  | { at: number; sound: "switch" }
+  /** 3-2-1 before a countdown ends. */
+  | { at: number; sound: "countdown" }
+  | { at: number; sound: "end" };
+
+/** One exercise as shown on screen. */
+export type Line = {
+  exercise: ExerciseId;
+  target?: Target;
+  /** Drop set chain, done back to back. */
+  drops?: Target[];
+  /** Target seconds are per side; the clock already covers both sides. */
+  perSide?: boolean;
+};
+
+/**
+ * Timing is a union so illegal combinations cannot be written (graft from candidate 3):
+ *   - no clock: nothing to start and nothing to time out, so it ends on a tap and has no cues;
+ *   - stopwatch: never ends by itself;
+ *   - countdown: may end on the clock or wait for a tap at zero.
+ * `start: "tap"` means the segment waits for a tap before its clock runs (rest timer between sets).
+ */
+export type Timing =
+  | { clock: { type: "none" }; end: "tap"; cues: [] }
+  | { clock: { type: "stopwatch"; targetSeconds?: number }; start: "auto" | "tap"; end: "tap"; cues: Cue[] }
+  | { clock: { type: "countdown"; seconds: number }; start: "auto" | "tap"; end: "clock" | "tap"; cues: Cue[] };
+
+export type Segment = Timing & {
+  blockId: BlockId;
+  role: "work" | "rest";
+  /** "Round 2/4", "Minute 5/8", "Set 3/4 · A". */
+  heading: string;
+  /** One line normally; all items for amrap and for a superset overview. */
+  lines: Line[];
+  /** amrap: show a tap-to-count rounds counter. Not persisted (decisions.md: tick-offs are orientation only). */
+  roundCounter?: true;
+};
+
+/** A whole published workout as the runner plays it. Blocks keep their boundary for the overview and "skip block". */
+export type Program = {
+  blocks: { blockId: BlockId; title: string; firstSegment: number; segmentCount: number }[];
+  segments: Segment[];
+};
+
+/** Compiles every block through its kind module (via registry.compileBlock). Pure. */
+export function compileProgram(doc: import("../workout/doc").WorkoutDoc, lib: import("../exercise").Library): Program {
+  // TODO: for each block: segs = registry.compileBlock(block, lib); record boundary; concat.
+  // An empty block (draft) compiles to [] and is skipped; the runner only plays published revisions anyway.
+  throw new Error("not implemented");
+}
+
+/** Countdown cues for a countdown of `seconds`: 3-2-1 and end, plus a switch at the half when `perSide`. */
+export function countdownCues(seconds: number, perSide: boolean): Cue[] {
+  throw new Error("not implemented");
+}

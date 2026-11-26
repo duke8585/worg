@@ -1,0 +1,64 @@
+# worg module map
+
+Files marked `*` are sketched in this package; the rest are named for completeness and follow fridge-door.
+
+```
+shared/                         domain logic, imported by Worker and SPA; no I/O
+  exercise.ts *                 Exercise schema, MuscleGroup/Equipment lists, Library (Map by id)
+  target.ts *                   Target {reps}|{seconds} (+kg), per-side rule for leftRight
+  session.ts *                  SessionInput (client-minted uuid), Session
+  fillers.ts *                  searchExercises, randomPick (EB routine.ts port), fillOp -> addItems op
+  kinds/                        one file per block kind; nothing outside imports these except registry
+    kind.ts *                   KindSpec/KindModule contract, defineKind (derives schema/patch/prescription), ids
+    registry.ts *               THE kind list; BlockSchema union; dispatch fns; PALETTE; kindsReference()
+    free.ts *                   stopwatch / target duration, tap done
+    timed.ts *                  work/rest x rounds, items cycle; tabata/circuit presets
+    emom.ts *                   minute m -> item m mod n
+    amrap.ts *                  one countdown, all items, tap round counter
+    sets.ts *                   sets x targets, superset group, mode straight|pyramid|drop + mode reshaping
+  workout/
+    doc.ts *                    WorkoutDoc (stored) + WorkoutDocInput (authoring); checkPublishable -> PublishableDoc
+    upcast.ts *                 readDoc(json): the only way stored JSON becomes a WorkoutDoc; step chain
+    ops.ts *                    EditOp union, applyOps (pure, all-or-nothing, re-validates), buildDoc, id allocation
+    derive.ts *                 indexRows, estimateSeconds, docToMarkdown
+    examples.ts *               Upper A in authoring form (fixture + seed shape)
+  runner/
+    program.ts *                Segment/Clock/Cue/Program types; compileProgram via registry
+    player.ts *                 pure wall-clock state machine over segments; emits cues
+
+worker/
+  index.ts                      routes: /mcp (OAuth provider), /api/*, assets (copy fridge-door)
+  auth.ts, oauth.ts, session.ts copied from fridge-door (LOGINS allowlist, Google/GitHub, KV state)
+  app.ts                        REST: GET snapshot, POST /workouts, POST /workouts/:id/ops|publish|discard, POST /sessions
+  workouts.ts *                 workoutStore: the only writer of workouts/revisions/index; OCC batches
+  exercises.ts                  exercise CRUD with updated_at concurrency, archive
+  sessions.ts *                 recordSession (insert-once), listSessions
+  mcp.ts *                      tool registrations; descriptions embed kindsReference()
+  seed.ts                       EB seedExercises (tags -> equipment) + 4 presets -> buildDoc -> publish (source 'seed')
+
+migrations/
+  0001_init.sql *               exercises, workouts, workout_revisions, workout_exercises (derived), sessions
+
+src/                            SPA (React + idb, like fridge-door)
+  store/idb.ts                  IndexedDB: library, published workouts (doc + revisionId), outbox
+  store/snapshot.ts             fetch /api/snapshot -> IndexedDB; docs go through readDoc on read
+  store/outbox.ts *             offline session queue
+  builder/useWorkoutDraft.ts *  optimistic applyOps + serialized op batches + conflict reload
+  builder/kindEditors.tsx *     per-kind field editors, mapped type over BlockKind (compile error if missing)
+  builder/BlockCard.tsx         generic block chrome: drag, add/remove items, filler buttons
+  runner/RunPage.tsx            renders player.view(); beeps/vibration from cues (EB audio code)
+  sw.ts                         service worker: shell cache
+```
+
+## Enforced boundaries
+
+- `shared/kinds/*.ts` (except `registry.ts`, `kind.ts` types) is importable only from `shared/kinds/registry.ts`: eslint `no-restricted-imports` with a pattern on `**/kinds/{free,timed,emom,amrap,sets}`. Everything else uses registry functions, so no file outside `shared/kinds` switches on `block.kind` to get behaviour (narrowing for display is fine).
+- `WorkoutDocSchema.parse` on stored JSON is banned outside `upcast.ts` (lint rule on the identifier in `worker/` and `src/store/`); `readDoc` is the one entry.
+- Writes to `workouts`, `workout_revisions`, `workout_exercises` exist only in `worker/workouts.ts` (grep-able test: no other file contains those table names in an INSERT/UPDATE/DELETE).
+
+## Adding a block kind
+
+1. `shared/kinds/<kind>.ts` with `defineKind({...})`.
+2. One entry in `KINDS` in `registry.ts`.
+3. One entry in `KIND_EDITORS` (compile error until added).
+4. Bump `CURRENT_SCHEMA_VERSION` with an identity step. Old docs need no rewrite, but the bump lets an old cached SPA tell "doc is newer than me, reload" apart from "doc is corrupt" when it meets the new kind.

@@ -1,0 +1,91 @@
+# worg - design decisions (grounding)
+
+worg ("workout-organizer") is a household workout app on Cloudflare Workers.
+It succeeds two earlier apps: exercise-blocks (EB, `/Users/solaris/devel/exercise-blocks`, a GitHub Pages SPA with an exercise library, random routine generator, A/B presets and a timer) and workout_organizer (WO, github.com/duke8585/workout_organizer, a React builder with typed workout sections; README only, the code is not reused).
+The stack and patterns are copied from fridge-door (`/Users/solaris/devel/fridge-door`), a household recipe app on the same platform.
+
+Decisions below were agreed with the owner on 2026-11-26.
+
+## Stack (copy fridge-door)
+
+- Cloudflare Worker serving an SPA via the assets binding (`run_worker_first`), D1 for data, KV for OAuth state.
+- Login with Google/GitHub, limited to an allowlist (`LOGINS` var). Household model: a small set of users sharing data.
+- `shared/` holds domain logic imported by both the Worker and the SPA (fridge-door: `shared/schema.ts`, `shared/revisions.ts`, `shared/search.ts`, ...).
+- MCP server at `/mcp` via `agents/mcp` + `workers-oauth-provider` (fridge-door: `worker/mcp.ts`, `worker/oauth.ts`, `worker/auth.ts`), so Claude (claude.ai connector, Claude Code) acts as one of the users.
+- Offline-first PWA: service worker caches the shell, IndexedDB caches data (fridge-door does this; see its README "Offline first").
+- New repo `worg`, new Worker. EB stays live until worg covers it.
+- Later feature, not in scope now: import a workout from a URL (fridge-door has recipe URL import as a model).
+
+## Domain
+
+### Exercise library
+- Shared by the household. Seeded from EB's library (`exercise-blocks/src/data/seedExercises.ts`, ~150 exercises; type in `exercise-blocks/src/types.ts`).
+- Fields: id (slug), name, groups (muscle groups, EB list), tags, intensity (warmup|work|peak), sideMode (leftRight|single), description, notes, links, videoUrl, plus `equipment[]` as a first-class field (EB encodes it as tags: trx, dumbbell, hyper-bench).
+- Soft delete only (`archived_at`); exercises are never hard-deleted so workout references never dangle.
+
+### Workouts are made of typed blocks
+Block kinds (backend):
+- `free`: target duration or open stopwatch, tap done ("10 min handstand practice").
+- `timed`: work/rest intervals x rounds, cycling items A->B->C. Covers tabata and circuits.
+- `emom`: every minute on the minute for N minutes, items alternate per minute.
+- `amrap`: as many rounds as possible in N minutes over a list of items.
+- `sets`: sets x targets, items cycle A/AB/ABC (supersets), rest timer between sets.
+  - `mode`: straight | drop | pyramid (a feature toggle on `sets`). Drop/pyramid are per-set target lists.
+  - Frontend MAY present drop sets and pyramids as their own block types in the builder palette, but they map to `sets` + mode in the backend.
+- Owner priority: model this modularly and future-adaptable; prefer more care now over migration pain later.
+
+Targets: a target is `{reps}` or `{seconds}`, with optional `kg`. A `sets` block can mix "side-plank 3 x 30s" and "db-floor-press 4 x 8 @ 16kg". For leftRight exercises, seconds are per side.
+
+Worked example (EB preset "Upper A" rebuilt):
+```
+Upper A
+  1 warmup    timed   45s work / 15s rest x 1 round   wall-angels -> db-halo -> dead-hang
+  2 strength  sets    AB superset, 4 x 8, rest 90s    db-floor-press 16kg + trx-face-pull
+  3 drop      sets    mode=drop, rest 60s             db-skull-crusher 12@10 -> 10@8 -> 8@6
+  4 finisher  emom    8 min, alternating              odd: pull-up x5 / even: push-up x12
+```
+
+### Storage of workouts: versioned JSON document + derived index
+- A workout is one aggregate, read and written whole. Stored as a JSON doc column with `schema_version`.
+- One zod discriminated union (on `kind`) in `shared/` validates the doc in the Worker, the SPA and MCP tools.
+- Schema evolution = bump `schema_version` + an `upcast(vN -> vN+1)` function applied on read. No SQL migration for block changes.
+- A derived index table (e.g. `workout_exercises(workout_id, exercise_id, block_kind, mode)`) is rebuilt from the doc on every save, for queries like "workouts using X" / "workouts with a drop set". The doc is the source of truth; the index is rebuildable.
+
+### Exercise references (mini ADR)
+- Workouts reference exercises by live id (renames/fixes propagate). Exercises are soft-deleted; a workout pointing at an archived exercise shows it as archived.
+- Sessions reference a published workout revision (which holds the doc as it was), so no per-entry exercise snapshot is needed.
+
+### Draft / publish / revisions
+- Workout row holds the published doc plus an optional pending `draft_doc`.
+- New workouts start as drafts (visible under "Drafts" for the household, not in the run list).
+- Editing a published workout edits its draft; the run list keeps showing the published version until Publish.
+- Publish writes a revision row (like fridge-door's recipe revisions) and clears the draft. "Discard draft" exists. A draft-vs-published diff view can come later.
+
+### Two first-class authoring paths that must stay compatible
+1. Claude via MCP: create a workout, discuss in chat, tweak, publish. Good tool descriptions and docs matter.
+2. A state-of-the-art visual builder in the web app (edit mode): create from scratch, rearrange blocks/items visually.
+Compatibility rules:
+- Same schema (the zod union).
+- Same edit semantics: pure edit operations in `shared/` (`(doc, op) -> doc`, ~8-10 op types like addBlock, moveBlock, replaceItem, setTargets, ...). The builder dispatches them on every interaction; MCP exposes them as `edit_workout(ops)`. Whole-doc `put`/create stays for creation and big rewrites.
+- Same fillers: pure functions in `shared/` used by builder buttons and MCP alike:
+  - random filler: pick N exercises weighted equally per selected muscle group (EB `src/lib/routine.ts` has this logic), no duplicates when enough are eligible.
+  - search picker: search by name, muscle group name, tags, equipment; user selects and fills.
+- Concurrent edits are rare (household + Claude). Optimistic concurrency via a version number on write; on conflict reject and return current state; the app reloads. No merge UI.
+
+### Running and logging
+- The runner shows the workout and drives timers per kind: interval timer (timed), minute ticks (emom), countdown (amrap), stopwatch/target (free), tap-to-start rest timer (sets). Beeps/vibration like EB. In-session tick-offs are for orientation only and are not persisted.
+- Logging is minimal and optional: one "Done" at the end creates a session `{id, person, workout_id, revision_id, finished_at, comment?}`. No per-set/per-block recording. Claude reads sessions and comments over MCP.
+- Sessions belong to the person who ran them; library and workouts are household-shared.
+- Offline: shell + library + workouts readable offline; a finished session is a queued insert replayed on reconnect. Editing (builder) assumes connectivity.
+
+### MCP tools (initial surface)
+`search_exercises`, `get_exercise`, `put_exercise`, `archive_exercise`, `search_workouts`, `get_workout`, `create_workout`, `edit_workout(ops)`, `publish_workout`, `discard_draft`, `fill_block(random|search)`, `list_sessions`.
+Later: `import_workout_from_url`.
+
+### Seed
+EB's seed library and its 4 presets (`exercise-blocks/src/data/workoutPresets.ts`) imported as published workouts (each a single block, or sensibly split).
+
+## Owner preferences that constrain design
+- TypeScript, pydantic-style validation (zod here), types encode invariants.
+- Mobile-first, phone in the gym; minimal tapping during a workout.
+- Prefer careful, adaptable modeling over later migrations.

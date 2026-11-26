@@ -1,0 +1,125 @@
+# worg design: block kinds as registered modules
+
+## Problem
+
+worg stores a workout as one versioned JSON doc of typed blocks (free, timed, emom, amrap, sets with straight/pyramid/drop) and has to keep two authoring paths identical: Claude over MCP (`edit_workout(ops)`) and a visual builder dispatching the same pure ops. The same doc must also become something a phone timer can play, feed a derived SQL index, survive schema evolution by upcasting, and move through draft -> publish -> revision under optimistic concurrency. The owner wants new kinds to be cheap and migrations rare. Constraints from `decisions.md`: zod union in `shared/`, ops `(doc, op) -> doc` in `shared/`, fillers shared, exercises referenced by live id and soft-deleted, sessions reference a revision, offline only for reading and for queued sessions. fridge-door gives the stack and two lessons: one batch per content write (its `writeContent`), and enum CHECKs in SQLite force table rebuilds (its migration 0005).
+
+## Usage (caller's view)
+
+Builder tile "Drop set" and Claude creating the same block go through one op:
+
+```ts
+// src/builder/BlockCard.tsx
+dispatch([{ op: "addBlock", at: 2, block: { preset: "drop" } }]);
+// a minute later, the user flips the mode toggle
+dispatch([{ op: "updateBlock", blockId: "b3", patch: { mode: "pyramid" } }]); // sets.applyPatch reshapes item targets
+```
+
+```jsonc
+// Claude -> edit_workout
+{ "id": "upper-a", "expected_version": 7, "ops": [
+  { "op": "replaceItem", "itemId": "i5", "exercise": "trx-row" },
+  { "op": "setPrescription", "itemId": "i4", "prescription": { "sets": 4, "targets": [{ "reps": 8, "kg": 18 }] } },
+  { "op": "addBlock", "block": { "kind": "emom", "title": "finisher", "minutes": 8,
+      "items": [{ "exercise": "pull-up", "target": { "reps": 5 } }, "push-up"] } } ] }
+// -> { version: 8, created: ["b5", "i9", "i10"], markdown: "...", draft_problems: [] }
+// stale version -> { error: "conflict", current: { version: 9, ... } }
+```
+
+Worker, shared by REST and MCP:
+
+```ts
+const store = workoutStore(env.DB, { user, via: "mcp" }, loadLibrary);
+const r = await store.edit(id, expectedVersion, ops);
+if (!r.ok && r.reason === "conflict") return fail("Changed since you read it", r.current);
+await store.publish(id, r.view.version); // no draft -> ok, nothing written
+```
+
+Runner and offline log:
+
+```ts
+const program = compileProgram(revision.doc, lib);        // kinds -> segments
+let s = start(program, Date.now());
+({ state: s, cues } = step(program, s, { type: "tick", now: Date.now() }));
+// Done:
+await enqueueSession({ id: crypto.randomUUID(), workoutId, revisionId, finishedAt }, user);
+```
+
+Adding a kind: one `shared/kinds/<kind>.ts` calling `defineKind`, one key in `KINDS`, one editor in `KIND_EDITORS` (compile error until present), one identity upcast step.
+
+## Shape
+
+Data first. `WorkoutDoc = { schemaVersion, name, focus?, notes?, blocks: Block[] }`. A block is a flat object: envelope `{ id: "b<n>", kind, title?, note?, items }` plus its kind's fields. An item is `{ id: "i<n>", exercise, ...prescription }`, where the prescription is the kind's: none (free, timed), `{ target }` (emom, amrap), `{ sets, targets[] }` (sets). Item ids are unique across the doc, so `removeItem`/`replaceItem`/`moveItem` need no block id and survive moves. Ids are allocated as 1 + max, so `applyOps` needs no clock, rng or id generator and is deterministic.
+
+Kind modules (`shared/kinds/*.ts`). Each kind writes a `KindSpec`: its field shape, prescription shape, cross-field `refine`, palette presets, docs paragraph, and the behaviours `create`, `newItem`, `applyPatch?`, `publishProblems`, `compile`, `estimateSeconds`, `summarize`, `variant`. `defineKind` derives the full block schema, the `updateBlock` patch schema and the `setPrescription` schema from the shapes, so the envelope is written once and a kind cannot hand-write a patch schema that disagrees with its block schema (per encode-lessons-in-structure). `registry.ts` is the single kind list: it derives `BlockKind`, the zod discriminated union, the palette and the MCP kinds reference, and it holds the one correlated-union cast that dispatches a `Block` to its module. Kind files are unimportable from outside `shared/kinds` (lint rule), so nobody adds a stray `switch (block.kind)`.
+
+Ops (`shared/workout/ops.ts`) are kind-agnostic: 11 ops covering meta, block structure, item structure, and two kind-validated payload ops (`updateBlock.patch`, `setPrescription.prescription`). Each op is followed by a full `WorkoutDocSchema` parse, so every edit path is closed under the kinds' invariants and errors name the op index. `buildDoc` (create, seed, "big rewrite") is `emptyDoc + addBlock*`, so creation and editing share defaults and validation; there is no second write path (red flag: two ways to do one task). Fillers return exercise ids and are turned into one `addItems` op; randomness happens before an op exists, so ops stay replayable.
+
+Runner. Kinds compile blocks to `Segment[]` (clock countdown/stopwatch/none, start auto|tap, end clock|tap, cues, lines). The player is a pure wall-clock state machine over segments and has no idea what a kind is. All five kinds map onto these primitives (table in `runner/program.ts`); the sets rest timer is a countdown segment with `start: "tap"`.
+
+Storage. `workouts` holds identity, `published_doc` + `published_revision_id` (set together, enforced by a CHECK), `draft_doc`, `version` and `write_token`. `published_doc` is a copy of an immutable revision written in the same batch, so it cannot drift, and run-list reads need no join. Every write is one D1 batch: a version-guarded UPDATE first that also sets a fresh `write_token`, and every later statement guarded on that token, so a lost race writes nothing and returns `conflict` with the current view. Publish requires a `PublishableDoc` (branded by `checkPublishable`), is idempotent when there is no draft, and rewrites the derived `workout_exercises` rows in the same batch. `schemaVersion` sits inside the JSON so D1 drafts, revision rows and IndexedDB copies all go through one `readDoc` (upcast then parse). Stored revisions are never rewritten.
+
+Offline. IndexedDB holds the library and published docs with their revision ids. A session is minted with a uuid at "Done", enqueued before the UI confirms, and replayed until the server answers new or duplicate (`ON CONFLICT DO NOTHING`). `person` comes from the login, and an entry flushes only under the login that queued it.
+
+Interface depth. The public surface per consumer is small: MCP and REST see `workoutStore` (8 methods) and the op union; the builder sees `applyOps`, `PALETTE`, `KIND_EDITORS`; the runner sees `compileProgram` + `step/view`. Hidden behind them: id allocation, mode reshaping, per-kind validation, index maintenance, revision writes, concurrency guards, upcasting.
+
+Verdict on the registry seed. It beats a central union here, but narrowly and for a specific reason: each kind carries nine-plus pieces of knowledge (shape, prescription, defaults, mode reshaping, publish rules, compile, estimate, summary, index facet, palette, docs). With a central union those become nine exhaustive switches in nine files; the compiler catches a missing case, but the knowledge about "what an emom is" is smeared across the repo, and an agent editing `compile` for emom never sees its defaults. The registry keeps it in one ~80-line file. What the registry does not buy: kinds are still one closed union at the type level (that is desirable), upcasting stays central because it is about history across kinds, structural ops stay central because they are kind-agnostic, and the React editor needs a second, compile-checked file because UI cannot live in `shared/`. "One file per kind" is really "one file + one key + one editor".
+
+## Synthesis decision
+
+Arena run 2026-11-26 with four runners: candidate 1 (opus, kind registry), candidate 2 (fable, central union; **dropped out**, account spend limit hit mid-run), candidate 3 (sonnet, runner timeline as organizing center), and candidate 4 (haiku, minimal). The cross-judge (sonnet) scored them C1 27, C3 25, C4 18 out of 30 and recommended C1. The orchestrator's own criterion-by-criterion read agreed.
+
+**Base: candidate 1.** It scores highest on builder/MCP compatibility (create is `emptyDoc + addBlock*`, fillers become one op, a single writer), on evolvability (`defineKind` derives the block, patch and prescription schemas, and the MCP kinds reference is generated from the registry), and on MCP ergonomics (op-indexed errors, generated tool docs). It also honors the owner's "modular, adaptable" priority.
+
+**Convergence.** C1 and C3 arrived independently at the same core: one file per kind behind a registry, kinds compiling to a kind-blind timer primitive, id-addressed pure ops, fillers that emit ops, client-minted uuid sessions with `ON CONFLICT DO NOTHING`, and refusing a doc newer than the app. That is strong agreement on the shape.
+
+Grafts:
+1. `write_token` concurrency guard (C3). It replaces C1's `version = expected + 1` guard, which was a real race bug: the winning writer also lands on expected + 1, so the loser's index statements would run against the winner's doc.
+2. `published_doc` on the workout row (C3 and the grounding). This resolves C1's open question 1 the way decisions.md specified: the row copy plus the pointer, set together.
+3. Publish copies the draft inside SQL (`INSERT ... SELECT draft_doc ... WHERE version = v`, C3), so the draft never round-trips through the Worker.
+4. A `Timing` union on `Segment` (C3 `Step`). A clock-less segment cannot have a start or cues, and a stopwatch cannot end on the clock.
+5. Patch schemas carry no defaults (from the judge's finding, verified). zod 4 `.partial()` keeps `.default()`, which would reset defaulted fields on every `updateBlock`. Defaults live in `create` only.
+
+Rejected:
+- C4's SQL-derived index (`json_each` over the doc in SQL). It is race-safe, but SQL would read docs at their stored schema version (upcasting is TypeScript-only) and would duplicate doc-shape knowledge in SQL paths. The token guard gives the same safety with `indexRows` as the single definition.
+- C3's uniform items with kind-owned `targets[]` arity. C1's per-kind prescriptions model the domain directly, while C3 needs `reconcile` to police an overloaded field.
+- C4's `replaceDoc` op. C1's `buildDoc` already gives one path for create and rewrite.
+- C3's DEFERRABLE FKs and enum CHECKs (fridge-door 0005 lesson: CHECK lists on growing enums force table rebuilds).
+
+Verification (2026-11-26): `tsc --strict --noEmit` over all 18 `shared/` files against zod 4.6.7 and TypeScript 5 passes with 0 errors. A zod probe confirmed that refined objects work in `discriminatedUnion`, and that `.partial()` keeps defaults (hence graft 5). Not verified: D1 batch atomicity and the two-writer race under `wrangler dev` (open question 7).
+
+## Tradeoffs accepted
+
+- We accept one documented cast in `registry.ts` (TS can't correlate `KINDS[b.kind]` with a narrowed `b`) in exchange for no hand-written dispatch anywhere else.
+- We accept a loose `BlockInputSchema` at the authoring boundary (kind unknown until `kind`/`preset` is read) in exchange for one authoring form for builder tiles and Claude; strictness returns immediately via the kind's patch/prescription schemas and the post-op parse.
+- We accept re-parsing the whole doc after every op in exchange for errors that name the op and a guarantee no edit path skips validation. Docs are small (<= 30 blocks).
+- We accept a second copy of the published doc on the workout row (next to its immutable revision) in exchange for join-free run-list reads and the row shape decisions.md specified; a CHECK ties the copy and the pointer together.
+- We accept doc-wide schema versions (bumped even for an added kind) in exchange for a single linear upcast chain and a clean "newer, reload" signal for stale SPA caches.
+- We accept that sets mode switching invents starting targets (drop: -20% kg) in exchange for every edit leaving a valid doc; the user edits the numbers after.
+
+## Alternatives considered
+
+- Central discriminated union with exhaustive switches per concern (`compile.ts`, `defaults.ts`, `summary.ts`, ...). Simpler to read top-down and no cast, but each kind's knowledge is spread over ~9 files; it exposes the same surface to callers and hides less per file. Lost on locality, not on safety.
+- Open plugin registry (kinds registered at runtime, `Block` typed as `{ kind: string; [k]: unknown }`). Lets a kind be added without touching a list, but loses the closed union, narrowing and exhaustiveness, and pushes validation to runtime everywhere. Rejected: a household app with five kinds gains nothing from openness.
+- Uniform block with nested `params` and uniform items `{ exercise, targets?: Target[] }` for every kind. Fewer types, but meaningless fields per kind (a timed item with targets, an emom with sets) and mode rules become prose. Rejected per model-the-domain.
+- Separate kinds for drop and pyramid. Rejected by decisions.md and by the fact that they share every behaviour except target interpretation, which `mode` captures.
+- Ops as kind-owned (each kind contributes its own op types to the union). Makes the MCP op list grow per kind and duplicates structural ops; replaced by the two kind-validated payload ops.
+
+## Implementation reconciliation
+
+_Empty until implementation starts._
+
+## Open questions and risks
+
+1. ~~Published doc by pointer~~ Resolved in synthesis: the row carries `published_doc` (graft 2).
+2. Discarding the draft of a never-published workout archives it. Is that right, or should discard be refused there?
+3. `leftRight` in `timed`: the work interval covers both sides with a halfway switch cue (EB behaviour), while target seconds elsewhere are per side (doubled). Is that split intended?
+4. Equipment as a closed enum (code change to add one) vs free strings with a suggested list?
+5. AMRAP cues: only the end countdown, or also a beep each minute?
+6. ~~zod 4 refined union options~~ Verified 2026-11-26 (zod 4.6.7): they work.
+7. [unverified] D1 batch atomicity and serialization as relied on by the guarded-batch concurrency scheme (fridge-door relies on the same).
+8. Risk: per-op validation on the client during drag might feel slow on old phones. Measure with a 30-block doc before optimizing.
+
+## Next implementation step
+
+Implement `kind.ts` `defineKind` + `registry.ts` + `sets.ts`, then `applyOps` and `buildDoc` with `examples.ts` `UPPER_A` as the first test (build, then `compileProgram` segment counts).
