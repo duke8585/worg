@@ -21,8 +21,11 @@ export type Clock =
   | { type: "none" };
 
 export type Cue =
-  /** Side switch for leftRight exercises (EB's halfway beep). */
-  | { at: number; sound: "switch" }
+  /**
+   * One beep at the half of a countdown (EB's halfway beep). For a leftRight exercise it is the side switch;
+   * for an AMRAP block it is the pacing cue. One sound, the screen label says which.
+   */
+  | { at: number; sound: "halfway" }
   /** 3-2-1 before a countdown ends. */
   | { at: number; sound: "countdown" }
   | { at: number; sound: "end" };
@@ -33,8 +36,8 @@ export type Line = {
   target?: Target;
   /** Drop set chain, done back to back. */
   drops?: Target[];
-  /** Target seconds are per side; the clock already covers both sides. */
-  perSide?: boolean;
+  /** leftRight exercise: show L/R next to the name. Target seconds are the total across both sides. */
+  leftRight?: boolean;
 };
 
 /**
@@ -73,7 +76,10 @@ export function compileProgram(doc: import("../workout/doc").WorkoutDoc, lib: im
   throw new Error("not implemented");
 }
 
-/** Countdown cues for a countdown of `seconds`: 3-2-1 and end, plus a switch at the half when `perSide`. */
-export function countdownCues(seconds: number, perSide: boolean): Cue[] {
+/**
+ * Countdown cues for a countdown of `seconds`: 3-2-1 and end, plus one `halfway` beep when `halfway`
+ * (leftRight exercises in timed/sets/emom, and every amrap block).
+ */
+export function countdownCues(seconds: number, halfway: boolean): Cue[] {
   throw new Error("not implemented");
 }

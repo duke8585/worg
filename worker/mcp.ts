@@ -194,6 +194,7 @@ export function createWorgServer({ user, store }: McpContext): McpServer {
     },
   );
 
-  // TODO: resource worg://kinds -> kindsReference(); resource worg://muscle-groups and worg://equipment from the const lists.
+  // TODO: resource worg://kinds -> kindsReference(); worg://muscle-groups from the const list;
+  //   worg://equipment -> equipmentInUse(library) (derived from data, no list in code).
   return server;
 }

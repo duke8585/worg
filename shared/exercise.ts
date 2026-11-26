@@ -25,12 +25,23 @@ export const MuscleGroupSchema = z.enum(MUSCLE_GROUPS.map((g) => g.id) as [Muscl
 export type MuscleGroup = (typeof MUSCLE_GROUPS)[number]["id"];
 
 /**
- * First-class equipment (EB encoded it as tags). A closed list so the search picker can offer chips
- * and the seed import can move EB tags here deterministically. Adding one is a code change. [open question]
+ * First-class equipment (EB encoded it as tags). Free text, normalized to a slug on input, so new kit needs no
+ * deploy ("Kettle Bell" -> "kettle-bell"). There is no list in code: the picker chips and the MCP
+ * `worg://equipment` resource are the distinct values in use, derived from the library (owner decision 2026-11-26).
  */
-export const EQUIPMENT = ["bodyweight", "dumbbell", "trx", "hyper-bench", "band", "ball", "pull-up-bar"] as const;
-export const EquipmentSchema = z.enum(EQUIPMENT);
+export const EquipmentSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(40)
+  .transform((s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""))
+  .pipe(z.string().min(1));
 export type Equipment = z.infer<typeof EquipmentSchema>;
+
+/** The equipment values in use, sorted; the only source for suggestions. */
+export function equipmentInUse(library: Library): Equipment[] {
+  throw new Error("not implemented");
+}
 
 /** Slug, e.g. "db-floor-press". Branded so a block-item id or workout id can't be passed where an exercise id is meant. */
 export const ExerciseIdSchema = z

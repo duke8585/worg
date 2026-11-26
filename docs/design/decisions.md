@@ -20,7 +20,7 @@ Decisions below were agreed with the owner on 2026-11-26.
 
 ### Exercise library
 - Shared by the household. Seeded from EB's library (`exercise-blocks/src/data/seedExercises.ts`, ~150 exercises; type in `exercise-blocks/src/types.ts`).
-- Fields: id (slug), name, groups (muscle groups, EB list), tags, intensity (warmup|work|peak), sideMode (leftRight|single), description, notes, links, videoUrl, plus `equipment[]` as a first-class field (EB encodes it as tags: trx, dumbbell, hyper-bench).
+- Fields: id (slug), name, groups (muscle groups, EB list), tags, intensity (warmup|work|peak), sideMode (leftRight|single), description, notes, links, videoUrl, plus `equipment[]` as a first-class field (EB encodes it as tags: trx, dumbbell, hyper-bench). Equipment is free text normalized to a lowercase slug ("Kettle Bell" -> `kettle-bell`); suggestions are the values already in use, derived from the library, so there is no list in code and new kit needs no deploy.
 - Soft delete only (`archived_at`); exercises are never hard-deleted so workout references never dangle.
 
 ### Workouts are made of typed blocks
@@ -28,13 +28,13 @@ Block kinds (backend):
 - `free`: target duration or open stopwatch, tap done ("10 min handstand practice").
 - `timed`: work/rest intervals x rounds, cycling items A->B->C. Covers tabata and circuits.
 - `emom`: every minute on the minute for N minutes, items alternate per minute.
-- `amrap`: as many rounds as possible in N minutes over a list of items.
+- `amrap`: as many rounds as possible in N minutes over a list of items. Sounds: one halfway beep, then 3-2-1 and end. Per-minute ticks may become an optional block field later.
 - `sets`: sets x targets, items cycle A/AB/ABC (supersets), rest timer between sets.
   - `mode`: straight | drop | pyramid (a feature toggle on `sets`). Drop/pyramid are per-set target lists.
   - Frontend MAY present drop sets and pyramids as their own block types in the builder palette, but they map to `sets` + mode in the backend.
 - Owner priority: model this modularly and future-adaptable; prefer more care now over migration pain later.
 
-Targets: a target is `{reps}` or `{seconds}`, with optional `kg`. A `sets` block can mix "side-plank 3 x 30s" and "db-floor-press 4 x 8 @ 16kg". For leftRight exercises, seconds are per side.
+Targets: a target is `{reps}` or `{seconds}`, with optional `kg`. A `sets` block can mix "side-plank 3 x 30s" and "db-floor-press 4 x 8 @ 16kg". Durations are always the total across both sides, in every block kind. A leftRight exercise shows L/R next to its name, and the timer beeps once at the half to switch sides (EB behaviour).
 
 Worked example (EB preset "Upper A" rebuilt):
 ```
@@ -59,7 +59,7 @@ Upper A
 - Workout row holds the published doc plus an optional pending `draft_doc`.
 - New workouts start as drafts (visible under "Drafts" for the household, not in the run list).
 - Editing a published workout edits its draft; the run list keeps showing the published version until Publish.
-- Publish writes a revision row (like fridge-door's recipe revisions) and clears the draft. "Discard draft" exists. A draft-vs-published diff view can come later.
+- Publish writes a revision row (like fridge-door's recipe revisions) and clears the draft. "Discard draft" exists: on a published workout it falls back to the published version; on a never-published workout it archives the workout (recoverable). A draft-vs-published diff view can come later.
 
 ### Two first-class authoring paths that must stay compatible
 1. Claude via MCP: create a workout, discuss in chat, tweak, publish. Good tool descriptions and docs matter.

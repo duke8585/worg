@@ -7,7 +7,8 @@ import { z } from "zod";
 /**
  * Exactly one of reps | seconds, encoded as a union rather than two optionals so `{}` and
  * `{reps, seconds}` are unrepresentable.
- * For a leftRight exercise, `seconds` is PER SIDE (decisions.md); the runner doubles it and cues the switch.
+ * `seconds` is always the TOTAL across both sides (decisions.md). For a leftRight exercise the UI shows L/R next to
+ * the exercise name and the runner beeps once at the half to switch sides; it never doubles the time.
  */
 export const TargetSchema = z.union([
   z.object({ reps: z.number().int().min(1).max(500), kg: z.number().positive().max(500).optional() }).strict(),

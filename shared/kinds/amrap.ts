@@ -23,7 +23,8 @@ export const amrap = defineKind({
   },
   compile(block, lib) {
     // TODO: ONE segment: countdown(minutes*60), lines = all items with targets, roundCounter: true,
-    //   cues: countdownCues(minutes*60, false) plus a cue each full minute? [open: owner preference]
+    //   cues: countdownCues(minutes*60, true): one halfway beep, then 3-2-1 and end (owner decision 2026-11-26).
+    //   Per-minute ticks could later be an optional block field; adding it needs no migration.
     throw new Error("not implemented");
   },
   estimateSeconds: (block) => block.minutes * 60,

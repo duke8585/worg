@@ -112,10 +112,10 @@ _Empty until implementation starts._
 ## Open questions and risks
 
 1. ~~Published doc by pointer~~ Resolved in synthesis: the row carries `published_doc` (graft 2).
-2. Discarding the draft of a never-published workout archives it. Is that right, or should discard be refused there?
-3. `leftRight` in `timed`: the work interval covers both sides with a halfway switch cue (EB behaviour), while target seconds elsewhere are per side (doubled). Is that split intended?
-4. Equipment as a closed enum (code change to add one) vs free strings with a suggested list?
-5. AMRAP cues: only the end countdown, or also a beep each minute?
+2. ~~Discard on a never-published workout~~ Resolved 2026-11-26 (owner): it archives the workout.
+3. ~~leftRight seconds~~ Resolved 2026-11-26 (owner): durations are always the total across both sides in every kind; L/R shows next to the exercise name; one halfway beep switches sides. Nothing is doubled.
+4. ~~Equipment enum vs free text~~ Resolved 2026-11-26 (owner): free text normalized to a slug; suggestions derived from values in use (`equipmentInUse`).
+5. ~~AMRAP cues~~ Resolved 2026-11-26 (owner): one halfway beep, then 3-2-1 and end. The `switch` cue became a generic `halfway` cue serving both side switches and AMRAP pacing.
 6. ~~zod 4 refined union options~~ Verified 2026-11-26 (zod 4.6.7): they work.
 7. [unverified] D1 batch atomicity and serialization as relied on by the guarded-batch concurrency scheme (fridge-door relies on the same).
 8. Risk: per-op validation on the client during drag might feel slow on old phones. Measure with a 30-block doc before optimizing.

@@ -1,7 +1,7 @@
 /**
  * `timed`: work/rest intervals x rounds, cycling items A -> B -> C each round. Covers tabata and
  * circuits. Items carry no prescription; the block's interval times every item.
- * leftRight exercises: the work interval covers both sides, with a switch cue at the half (EB behaviour).
+ * leftRight exercises: the work interval is the total for both sides, with a halfway beep to switch (EB behaviour).
  */
 import { z } from "zod";
 import { defineKind } from "./kind";
