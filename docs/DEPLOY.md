@@ -33,7 +33,7 @@ npm run deploy:stg
 npm run seed:remote -- stg <user>
 ```
 
-`seed:remote` loads the exercise-blocks library and presets into an empty database. It builds the rows by running the seed on a throwaway local D1 and uploads them as SQL, so the deployed Worker has no seed route. It refuses a database that already has workouts. Production: `npm run db:migrate:remote`, `npm run deploy`, `npm run seed:remote -- "" <user>`.
+`seed:remote` loads the exercise-blocks library and presets into an empty database. It builds the rows by running the seed on a throwaway local D1 and uploads them as SQL, so the deployed Worker has no seed route. It refuses a database that already has exercises or workouts. Production: `npm run db:migrate:remote`, `npm run deploy`, `npm run seed:remote -- prod <user>`. The staging commands refuse to run without an `env.stg` in `wrangler.jsonc`, because wrangler would otherwise fall back to the production bindings.
 
 ## 5. MCP
 
