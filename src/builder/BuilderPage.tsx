@@ -136,7 +136,7 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
           <p>
             {notice.kind === "conflict" ? (
               <>
-                <strong>Updated by {notice.by}.</strong> Your last change was not saved; this is their version.
+                <strong>Updated by {notice.by}.</strong> This is the latest version; check that your last change is still in it.
               </>
             ) : notice.kind === "failed" ? (
               <>
@@ -161,11 +161,12 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
           <button
             type="button"
             disabled={locked}
-            onClick={() =>
+            onClick={() => {
+              setWriteError(null);
               void restore().then((r) => {
                 if (!r.ok) setWriteError(r);
-              })
-            }
+              });
+            }}
           >
             Restore
           </button>
