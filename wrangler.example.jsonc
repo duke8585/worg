@@ -42,4 +42,21 @@
   ]
   // Secrets (not in this file; local dev uses .dev.vars, see .dev.vars.example): SESSION_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET,
   // GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET.
+  ,
+  // Staging on https://worg-stg.<your-subdomain>.workers.dev (docs/DEPLOY.md). vars and bindings are not inherited by envs,
+  // so env.stg repeats them. Secrets are per env too.
+  "env": {
+    "stg": {
+      "name": "worg-stg",
+      "workers_dev": true,
+      // Only the registered OAuth origin can log in, so version preview URLs are off.
+      "preview_urls": false,
+      "vars": {
+        "LOGINS": { "alice": { "google": "alice@example.com", "github": "1234567" } },
+        "MCP_RESOURCE": "https://worg-stg.<your-subdomain>.workers.dev/mcp"
+      },
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "<stg kv namespace id>" }],
+      "d1_databases": [{ "binding": "DB", "database_name": "worg-stg", "database_id": "<stg d1 database id>", "migrations_dir": "migrations" }]
+    }
+  }
 }
