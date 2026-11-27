@@ -38,7 +38,7 @@ export function App() {
             case "workout":
               return <WorkoutPage key={route.id} id={route.id} data={data} />;
             case "exercises":
-              return <ExerciseList data={data} initialQuery={route.query} />;
+              return <ExerciseList data={data} query={route.query} />;
             case "exercise":
               return <ExercisePage key={route.id} id={route.id} data={data} />;
             case "run":

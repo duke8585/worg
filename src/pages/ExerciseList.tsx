@@ -2,22 +2,19 @@ import { useMemo, useState } from "react";
 import { type Equipment, equipmentInUse, MUSCLE_GROUPS, type MuscleGroup } from "../../shared/exercise";
 import { searchExercises } from "../../shared/fillers";
 import { groupLabel } from "../lib/format";
-import { Link } from "../lib/router";
+import { Link, navigate } from "../lib/router";
 import type { Snapshot } from "../store/snapshot";
 
 const toggle = <T,>(list: readonly T[], x: T): T[] => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
 
 /** Library search: the shared searchExercises (same ranking as the builder picker and MCP), plus group and equipment chips. */
-export function ExerciseList({ data, initialQuery }: { data: Snapshot; initialQuery: string }) {
-  const [query, setQuery] = useState(initialQuery);
+export function ExerciseList({ data, query }: { data: Snapshot; query: string }) {
   const [groups, setGroups] = useState<MuscleGroup[]>([]);
   const [equipment, setEquipment] = useState<Equipment[]>([]);
   const kit = useMemo(() => equipmentInUse(data.library), [data.library]);
   const hits = useMemo(() => searchExercises(data.library, query, { groups, equipment, tags: [], intensity: [] }), [data.library, query, groups, equipment]);
-  const onQuery = (q: string): void => {
-    setQuery(q);
-    history.replaceState(null, "", q ? `/exercises?q=${encodeURIComponent(q)}` : "/exercises");
-  };
+  // The URL holds the search text, so the Exercises tab (a link to /exercises) clears it.
+  const onQuery = (q: string): void => navigate(q ? `/exercises?q=${encodeURIComponent(q)}` : "/exercises", { replace: true });
   return (
     <>
       <h1>Exercises</h1>

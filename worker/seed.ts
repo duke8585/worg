@@ -80,19 +80,17 @@ export async function seed(db: D1Database, user: string, now: string = new Date(
     const id = slugify(preset.name);
     const { input, missing } = ebPresetDoc(preset, lib);
     if (missing.length > 0) report.workouts.missingExercises[preset.id] = missing;
-    let view = await store.get(id);
-    if (view && (view.published !== null || view.archivedAt !== null)) {
+    // Anything already at this id (published, archived, or someone's draft) is left alone: the seed only publishes what it creates.
+    if (await store.get(id)) {
       report.workouts.existing.push(id);
       continue;
     }
-    if (!view) {
-      const created = await store.create(input);
-      if (!created.ok) {
-        report.workouts.failed.push({ id, reason: JSON.stringify(created) });
-        continue;
-      }
-      view = created.view;
+    const created = await store.create(input);
+    if (!created.ok) {
+      report.workouts.failed.push({ id, reason: JSON.stringify(created) });
+      continue;
     }
+    const view = created.view;
     const published = await store.publish(view.id, view.version);
     if (published.ok) report.workouts.published.push(view.id);
     else report.workouts.failed.push({ id: view.id, reason: JSON.stringify(published) });

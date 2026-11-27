@@ -100,6 +100,18 @@ describe("seed against D1", () => {
     expect((await loadLibrary(local.db)).get("cat-cow" as ExerciseId)?.name).toBe("Cat-cow (edited)");
   });
 
+  it("leaves a user's draft at a preset id unpublished", async () => {
+    const lib = await loadLibrary(local.db);
+    const mine = await workoutStore(local.db, { user: "alice", via: "app" }, async () => lib).create({ name: "Lower + Core A", blocks: [] });
+    expect(mine.ok && mine.view.id).toBe("lower-core-a");
+    const report = await seed(local.db, "alice");
+    expect(report.workouts.existing).toEqual(["lower-core-a"]);
+    expect(report.workouts.published).not.toContain("lower-core-a");
+    const after = await workoutStore(local.db, { user: "alice", via: "app" }, loadLibrary.bind(null, local.db)).get("lower-core-a");
+    expect(after?.published).toBeNull();
+    expect(after?.draft?.doc.blocks).toEqual([]);
+  });
+
   it("the dev route seeds only with DEV_LOGIN on a loopback host", async () => {
     const env = { DB: local.db, OAUTH_KV: local.kv, ASSETS: {} as Fetcher, SESSION_SECRET: TEST_SECRET, LOGINS: TEST_LOGINS, MCP_RESOURCE: "http://localhost:8789/mcp" };
     const ctx = { waitUntil: () => {}, passThroughOnException: () => {}, props: {} } as unknown as ExecutionContext;

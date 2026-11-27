@@ -40,13 +40,18 @@ function Runner({ workout, lib }: { workout: PublishedWorkout; lib: Library }) {
   // The interval and the buttons both step the player; the ref keeps them on the same, latest state.
   const ref = useRef<PlayerState | null>(null);
 
+  /**
+   * `shown` is the segment index the button was rendered for. Catch the clock up first; if that already left the shown
+   * segment (a Skip tapped as it ran out), drop the action so it does not hit the next segment.
+   */
   const send = useCallback(
-    (type: EventType): void => {
+    (type: EventType, shown?: number): void => {
       if (!ref.current) return;
       const t = Date.now();
-      const r = step(program, ref.current, { type, now: t } as PlayerEvent);
+      const caught = step(program, ref.current, { type: "tick", now: t });
+      const r = type === "tick" || caught.state.index !== shown ? caught : step(program, caught.state, { type, now: t } as PlayerEvent);
       ref.current = r.state;
-      for (const c of r.cues) playCue(c.sound);
+      for (const c of [...(r === caught ? [] : caught.cues), ...r.cues]) playCue(c.sound);
       setPlayer(r.state);
       setNow(t);
     },
@@ -124,24 +129,24 @@ function Runner({ workout, lib }: { workout: PublishedWorkout; lib: Library }) {
       {!nextWork && <div className="next-up small muted">Last one</div>}
 
       <div className="run-controls">
-        <button type="button" className="primary run-main" onClick={() => send(main.event)}>
+        <button type="button" className="primary run-main" onClick={() => send(main.event, player.index)}>
           {main.label}
         </button>
         <div className="run-row">
-          <button type="button" onClick={() => send("back")} aria-label="Previous">
+          <button type="button" onClick={() => send("back", player.index)} aria-label="Previous">
             ⏮ Back
           </button>
           {main.event !== "pause" && main.event !== "resume" && (
-            <button type="button" onClick={() => send("pause")} disabled={v.waitingForTap}>
+            <button type="button" onClick={() => send("pause", player.index)} disabled={v.waitingForTap}>
               ⏸ Pause
             </button>
           )}
-          <button type="button" onClick={() => send("skip")} aria-label="Skip">
+          <button type="button" onClick={() => send("skip", player.index)} aria-label="Skip">
             Skip ⏭
           </button>
         </div>
         <div className="run-row">
-          <button type="button" className="ghost small" onClick={() => send("skipBlock")}>
+          <button type="button" className="ghost small" onClick={() => send("skipBlock", player.index)}>
             Skip block
           </button>
           <button
@@ -186,8 +191,15 @@ function BigClock({ seg, seconds, waiting }: { seg: Segment; seconds: number; wa
 
 function RunLine({ line, lib, seg, seconds }: { line: Line; lib: Library; seg: Segment; seconds: number }) {
   const e = lib.get(line.exercise);
-  // leftRight with a countdown: the halfway beep switches sides, so the screen says which side is on.
-  const side = line.leftRight && seg.clock.type === "countdown" && seg.lines.length === 1 ? (seconds > seg.clock.seconds / 2 ? "left" : "right") : null;
+  // leftRight with a countdown: the halfway beep switches sides, so the label flips at that cue's time, not at half the clock
+  // (an EMOM beeps at half the exercise's target). Round-counter segments (amrap) use halfway for pacing only.
+  const switchAt = seg.cues.find((c) => c.sound === "halfway")?.at;
+  const side =
+    line.leftRight && seg.clock.type === "countdown" && seg.lines.length === 1 && !seg.roundCounter && switchAt !== undefined
+      ? seg.clock.seconds - seconds < switchAt
+        ? "left"
+        : "right"
+      : null;
   return (
     <li>
       <span className="run-name">
