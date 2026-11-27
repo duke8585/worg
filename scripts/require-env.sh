@@ -9,7 +9,7 @@ case "${1:-}" in
       const ts = require("typescript");
       const { config, error } = ts.parseConfigFileTextToJson("wrangler.jsonc", require("node:fs").readFileSync("wrangler.jsonc", "utf8"));
       const stg = config?.env?.stg;
-      if (error || typeof stg !== "object" || stg === null) { console.error("wrangler.jsonc has no env.stg; see docs/DEPLOY.md"); process.exit(1); }
+      if (error || typeof stg !== "object" || stg === null || Array.isArray(stg)) { console.error("wrangler.jsonc has no env.stg; see docs/DEPLOY.md"); process.exit(1); }
     ' ;;
   prod) ;;
   *) echo "usage: $0 <stg|prod>" >&2; exit 1 ;;
