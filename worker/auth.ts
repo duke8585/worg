@@ -278,7 +278,8 @@ export function safeNext(raw: string | null | undefined): string {
 }
 
 const LOOPBACK: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"]);
-const devLoginEnabled = (url: URL, env: AuthEnv): boolean => env.DEV_LOGIN === "true" && LOOPBACK.has(url.hostname);
+/** DEV_LOGIN=true on a loopback host. Also gates the dev-only seed route (app.ts). */
+export const devLoginEnabled = (url: URL, env: AuthEnv): boolean => env.DEV_LOGIN === "true" && LOOPBACK.has(url.hostname);
 
 // ---------- routes ----------
 

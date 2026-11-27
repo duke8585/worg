@@ -146,3 +146,22 @@ export async function archiveExercise(db: D1Database, id: string, user: string, 
     .run();
   return { ok: true, exercise: (await getExercise(db, id))! };
 }
+
+/**
+ * Insert exercises under ids chosen by the caller (the EB seed keeps EB's ids, so its presets resolve).
+ * Idempotent: an id that already exists is left untouched, edits made since the last seed survive. Returns the ids inserted.
+ */
+export async function insertExercisesKeepingIds(db: D1Database, rows: readonly { id: ExerciseId; input: ExerciseInput }[], user: string, now: string): Promise<ExerciseId[]> {
+  if (rows.length === 0) return [];
+  const results = await db.batch(
+    rows.map(({ id, input }) =>
+      db
+        .prepare(
+          `INSERT INTO exercises (id, name, groups_json, tags_json, equipment_json, intensity, side_mode, description, notes, links_json, video_url,
+             created_at, updated_at, updated_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, ?13) ON CONFLICT(id) DO NOTHING`,
+        )
+        .bind(id, ...columns(input), now, user),
+    ),
+  );
+  return rows.filter((_, n) => results[n]!.meta.changes === 1).map((r) => r.id);
+}
