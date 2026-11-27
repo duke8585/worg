@@ -23,7 +23,7 @@ export function useSortDrag(group: string, onDrop: (id: string, list: string, in
     latest.current = d;
     setDragState(d);
   }, []);
-  const session = useRef<{ id: string; startY: number; lists: ListGeometry[]; y: number; raf: number } | null>(null);
+  const session = useRef<{ id: string; row: HTMLElement; startY: number; lists: ListGeometry[]; y: number; raf: number } | null>(null);
   const onDropRef = useRef(onDrop);
   onDropRef.current = onDrop;
 
@@ -37,19 +37,6 @@ export function useSortDrag(group: string, onDrop: (id: string, list: string, in
     setDrag({ id: s.id, dy: y - s.startY, list: list.key, index: dropIndex(list.mids, y) });
   }, [setDrag]);
 
-  // Autoscroll near the screen edges, so a long workout can be reordered on a phone.
-  const tick = useCallback(() => {
-    const s = session.current;
-    if (!s) return;
-    const edge = 72;
-    const speed = s.y < edge ? -(edge - s.y) / 4 : s.y > window.innerHeight - edge ? (s.y - (window.innerHeight - edge)) / 4 : 0;
-    if (speed !== 0) {
-      window.scrollBy(0, speed);
-      update(s.y);
-    }
-    s.raf = requestAnimationFrame(tick);
-  }, [update]);
-
   const end = useCallback((commit: boolean) => {
     const s = session.current;
     if (!s) return;
@@ -59,6 +46,21 @@ export function useSortDrag(group: string, onDrop: (id: string, list: string, in
     setDrag(null);
     if (commit && d) onDropRef.current(d.id, d.list, d.index);
   }, [setDrag]);
+
+  // Autoscroll near the screen edges, so a long workout can be reordered on a phone.
+  const tick = useCallback(() => {
+    const s = session.current;
+    if (!s) return;
+    // The grabbed row went away (a reload after a conflict, a removal): cancel instead of scrolling on.
+    if (!s.row.isConnected) return end(false);
+    const edge = 72;
+    const speed = s.y < edge ? -(edge - s.y) / 4 : s.y > window.innerHeight - edge ? (s.y - (window.innerHeight - edge)) / 4 : 0;
+    if (speed !== 0) {
+      window.scrollBy(0, speed);
+      update(s.y);
+    }
+    s.raf = requestAnimationFrame(tick);
+  }, [update, end]);
 
   useEffect(() => () => end(false), [end]);
 
@@ -80,7 +82,8 @@ export function useSortDrag(group: string, onDrop: (id: string, list: string, in
           }),
         };
       });
-      session.current = { id, startY: e.clientY + window.scrollY, lists, y: e.clientY, raf: 0 };
+      const row = e.currentTarget.closest<HTMLElement>("[data-sort-id]") ?? e.currentTarget;
+      session.current = { id, row, startY: e.clientY + window.scrollY, lists, y: e.clientY, raf: 0 };
       session.current.raf = requestAnimationFrame(tick);
       update(e.clientY);
     },
@@ -91,6 +94,10 @@ export function useSortDrag(group: string, onDrop: (id: string, list: string, in
       if (session.current?.id === id) end(true);
     },
     onPointerCancel() {
+      if (session.current?.id === id) end(false);
+    },
+    // Capture lost without a pointerup (the handle unmounted, the browser took the gesture): cancel, stop autoscroll.
+    onLostPointerCapture() {
       if (session.current?.id === id) end(false);
     },
   });

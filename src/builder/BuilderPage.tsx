@@ -67,14 +67,14 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
         Could not open this workout: {state.message}. <Link href="/drafts">Drafts</Link>
       </p>
     );
-  const { view, save, notice, isDraft } = state;
+  const { view, save, notice, isDraft, locked } = state;
   const d = state.doc;
   const { problems, seconds, inWorkout, exercises } = derived!;
   const published = view.published !== null;
   const archived = view.archivedAt !== null;
   const blockProblems = (b: Block): string[] => problems.filter((p) => p.blockId === b.id).map((p) => p.message);
   const blockOf = (blockId: BlockId): Block | undefined => d.blocks.find((b) => b.id === blockId);
-  const canPublish = isDraft && problems.length === 0 && !archived && busy === null;
+  const canPublish = isDraft && problems.length === 0 && !archived && busy === null && !locked;
   const publishHint = archived
     ? "Restore the workout to publish it"
     : !isDraft
@@ -140,11 +140,11 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
               </>
             ) : notice.kind === "failed" ? (
               <>
-                <strong>Not saved.</strong> {notice.message}. The change was undone.
+                <strong>Not saved.</strong> {notice.message}. {lostText(notice.lost)}
               </>
             ) : (
               <>
-                <strong>Change not applied.</strong> {notice.message}
+                <strong>Change not applied.</strong> {notice.message} {lostText(notice.lost)}
               </>
             )}
           </p>
@@ -158,12 +158,22 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
           <p>
             <strong>Archived.</strong> This workout is hidden from the lists.
           </p>
-          <button type="button" onClick={() => void restore()}>
+          <button
+            type="button"
+            disabled={locked}
+            onClick={() =>
+              void restore().then((r) => {
+                if (!r.ok) setWriteError(r);
+              })
+            }
+          >
             Restore
           </button>
         </div>
       )}
 
+      {/* Editing is off while publish / discard / restore runs (draftMachine lock). */}
+      <fieldset className="edit-area" disabled={locked}>
       <section className="meta">
         <p className="eyebrow">{published ? (isDraft ? "Editing a published workout" : "Published workout") : "New workout, not published yet"}</p>
         <TextField label="Name" hideLabel value={d.name} required maxLength={80} className="name-input" onCommit={(name) => dispatch([{ op: "setMeta", name }])} />
@@ -222,6 +232,8 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
           + Add block
         </button>
       )}
+
+      </fieldset>
 
       <section className="summary" aria-label="Summary">
         <h2>Summary</h2>
@@ -330,6 +342,8 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
     </div>
   );
 }
+
+const lostText = (lost: number): string => (lost <= 1 ? "That change was undone." : `${lost} changes were undone.`);
 
 function SavePill({ status }: { status: "saving" | "saved" | "conflict" | "error" }) {
   const text = { saving: "Saving...", saved: "Saved", conflict: "Reloaded", error: "Not saved" }[status];

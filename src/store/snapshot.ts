@@ -35,3 +35,12 @@ export async function loadSnapshot(): Promise<void> {
     snapshot.set({ status: "error", message: e instanceof Error ? e.message : String(e) });
   }
 }
+
+/** The builder's confirmed saves keep the run list's draft flag current without refetching the snapshot. */
+export function setHasDraft(id: string, hasDraft: boolean): void {
+  const s = snapshot.get();
+  if (s.status !== "ready") return;
+  const w = s.data.workouts.find((x) => x.id === id);
+  if (!w || w.hasDraft === hasDraft) return;
+  snapshot.set({ status: "ready", data: { ...s.data, workouts: s.data.workouts.map((x) => (x === w ? { ...x, hasDraft } : x)) } });
+}

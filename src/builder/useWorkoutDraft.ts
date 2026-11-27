@@ -13,13 +13,14 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import type { Library } from "../../shared/exercise";
 import type { DocProblem, WorkoutDoc } from "../../shared/workout/doc";
 import type { EditOp } from "../../shared/workout/ops";
-import { type DraftEvent, initMachine, isIdle, type Machine, type Notice, reduce, type SaveStatus, saveStatus, takeBatch } from "./draftMachine";
+import { setHasDraft } from "../store/snapshot";
+import { type DraftEvent, initMachine, isIdle, type Machine, type Notice, reduce, type SaveStatus, saveStatus, takeBatch, type WholeAction } from "./draftMachine";
 import { type WorkoutView, workoutApi, type WriteOutcome } from "./workoutApi";
 
 export type DraftState =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; doc: WorkoutDoc; view: WorkoutView; save: SaveStatus; notice: Notice | null; isDraft: boolean };
+  | { status: "ready"; doc: WorkoutDoc; view: WorkoutView; save: SaveStatus; notice: Notice | null; isDraft: boolean; /** publish/discard/restore running: editing is off */ locked: boolean };
 
 /** What publish / discard / restore report back to the page. */
 export type WriteResult = { ok: true; view: WorkoutView } | { ok: false; message: string; problems?: DocProblem[] };
@@ -45,8 +46,12 @@ export function useWorkoutDraft(
   const apply = useCallback(
     (e: DraftEvent): void => {
       if (!machine.current) return;
+      const before = machine.current.view;
       const next = takeBatch(reduce(machine.current, e, libRef.current));
       machine.current = next.machine;
+      // The run list's "has a draft" flag follows every confirmed server view (the first save of a published workout creates its draft).
+      const after = next.machine.view;
+      if (after !== before && after.published) setHasDraft(after.id, after.draft !== null);
       if (next.batch) {
         const { expectedVersion, ops } = next.batch;
         void workoutApi.ops(workoutId, expectedVersion, ops).then((r) => apply(outcomeEvent(r)));
@@ -78,25 +83,40 @@ export function useWorkoutDraft(
   /** Resolves once every dispatched op is confirmed (or dropped), so a whole-workout write sees the latest version. */
   const idle = (): Promise<void> => (machine.current && !isIdle(machine.current) ? new Promise((resolve) => waiters.current.push(resolve)) : Promise.resolve());
 
-  const whole = async (call: (version: number) => Promise<WriteOutcome>): Promise<WriteResult> => {
+  /**
+   * Publish / discard / restore. Locks editing first, lets the queued edits flush, and runs only if every save since the
+   * lock succeeded as ours: after a conflict or a failed save the server holds something else than what the user saw.
+   */
+  const whole = async (action: WholeAction, call: (version: number) => Promise<WriteOutcome>): Promise<WriteResult> => {
+    if (!machine.current) return { ok: false, message: "Not loaded yet" };
+    if (machine.current.lock) return { ok: false, message: "Another action is still running" };
+    apply({ type: "lock", action });
     await idle();
-    if (!machine.current) return { ok: false, message: "not loaded" };
-    const r = await call(machine.current.view.version);
+    const m = machine.current;
+    if (!m) return { ok: false, message: "Not loaded yet" };
+    if (m.lock?.outcome !== "ok") {
+      apply({ type: "unlock" });
+      const what = { publish: "Not published", discard: "Not discarded", restore: "Not restored" }[action];
+      return {
+        ok: false,
+        message: m.lock?.outcome === "conflict" ? `${what}: someone else changed this workout. Check the reloaded version and try again.` : `${what}: your last changes could not be saved.`,
+      };
+    }
+    const r = await call(m.view.version);
     if (r.ok) {
       apply({ type: "replaced", view: r.view });
       return { ok: true, view: r.view };
     }
-    if (r.reason === "conflict") {
-      apply({ type: "conflict", current: r.current });
-      return { ok: false, message: "This workout changed meanwhile. Check the reloaded version and try again." };
-    }
+    if (r.reason === "conflict") apply({ type: "conflict", current: r.current });
+    apply({ type: "unlock" });
+    if (r.reason === "conflict") return { ok: false, message: "This workout changed meanwhile. Check the reloaded version and try again." };
     if (r.reason === "not_publishable") return { ok: false, message: "Not ready to publish", problems: r.problems };
     return { ok: false, message: r.message };
   };
 
   const m = machine.current;
   const state: DraftState = m
-    ? { status: "ready", doc: m.doc, view: m.view, save: saveStatus(m), notice: m.notice, isDraft: m.view.draft !== null || !isIdle(m) }
+    ? { status: "ready", doc: m.doc, view: m.view, save: saveStatus(m), notice: m.notice, isDraft: m.view.draft !== null || !isIdle(m), locked: m.lock !== null }
     : loadError !== null
       ? { status: "error", message: loadError }
       : { status: "loading" };
@@ -104,9 +124,9 @@ export function useWorkoutDraft(
   return {
     state,
     dispatch,
-    publish: () => whole((v) => workoutApi.publish(workoutId, v)),
-    discard: () => whole((v) => workoutApi.discard(workoutId, v)),
-    restore: () => whole((v) => workoutApi.unarchive(workoutId, v)),
+    publish: () => whole("publish", (v) => workoutApi.publish(workoutId, v)),
+    discard: () => whole("discard", (v) => workoutApi.discard(workoutId, v)),
+    restore: () => whole("restore", (v) => workoutApi.unarchive(workoutId, v)),
     dismiss: () => apply({ type: "dismiss" }),
   };
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { type DraftEvent, initMachine, type Machine, reduce, saveStatus, takeBatch } from "../../src/builder/draftMachine";
+import { type DraftEvent, initMachine, MAX_BATCH_OPS, type Machine, reduce, saveStatus, takeBatch } from "../../src/builder/draftMachine";
 import { dropIndex, listAt } from "../../src/builder/dropGeometry";
-import type { WorkoutView } from "../../src/builder/view";
+import { editableDoc, type WorkoutView } from "../../src/builder/view";
 import { type WorkoutDoc, emptyDoc } from "../../shared/workout/doc";
 import { applyOps, type EditOp } from "../../shared/workout/ops";
 import { LIB } from "../shared/fixtures";
@@ -31,7 +31,7 @@ describe("draft machine", () => {
     const { machine, batch } = step(initMachine(base), { type: "dispatch", ops: addSets });
     expect(machine.doc.blocks.map((b) => [b.id, b.kind])).toEqual([["b1", "sets"]]);
     expect(batch).toEqual({ expectedVersion: 1, ops: addSets });
-    expect(machine.inflight).toEqual(addSets);
+    expect(machine.inflight).toEqual({ expectedVersion: 1, groups: [addSets] });
     expect(saveStatus(machine)).toBe("saving");
   });
 
@@ -42,7 +42,7 @@ describe("draft machine", () => {
     const third = step(second.machine, { type: "dispatch", ops: rename("B") });
     expect(third.batch).toBeNull();
     expect(third.machine.doc.name).toBe("B");
-    expect(third.machine.buffer).toEqual([...rename("A"), ...rename("B")]);
+    expect(third.machine.buffer).toEqual([rename("A"), rename("B")]);
 
     const v2 = serverApplies(base, addSets);
     const afterSave = step(third.machine, { type: "saved", view: v2 });
@@ -87,14 +87,21 @@ describe("draft machine", () => {
     expect(r.machine.notice?.kind).toBe("rejected");
   });
 
-  it("a server rejection reverts the in-flight batch and replays the buffer on the confirmed doc", () => {
-    let { machine } = step(initMachine(base), { type: "dispatch", ops: addSets });
-    machine = step(machine, { type: "dispatch", ops: rename("Kept") }).machine;
-    const r = step(machine, { type: "rejected", message: "nope" });
-    expect(r.machine.doc.blocks).toHaveLength(0);
-    expect(r.machine.doc.name).toBe("Kept");
-    expect(r.batch).toEqual({ expectedVersion: 1, ops: rename("Kept") });
-    expect(r.machine.notice).toEqual({ kind: "rejected", message: "nope" });
+  it("a server rejection rolls back and drops every unsent edit too, counting them (S3)", () => {
+    // remove b1, add a replacement, rename it; the removal fails: replaying the rest would hit the original b1.
+    const v2 = serverApplies(base, addSets);
+    let m = step(initMachine(base), { type: "dispatch", ops: addSets }).machine;
+    m = step(m, { type: "saved", view: v2 }).machine;
+    m = step(m, { type: "dispatch", ops: ops({ op: "removeBlock", blockId: "b1" }) }).machine;
+    m = step(m, { type: "dispatch", ops: ops({ op: "addBlock", block: { preset: "drop" } }) }).machine;
+    m = step(m, { type: "dispatch", ops: ops({ op: "updateBlock", blockId: "b1", patch: { title: "new" } }) }).machine;
+    expect(m.doc.blocks.map((b) => [b.id, b.title])).toEqual([["b1", "new"]]);
+    const r = step(m, { type: "rejected", message: "nope" });
+    expect(r.batch).toBeNull();
+    expect(r.machine.buffer).toEqual([]);
+    expect(r.machine.doc).toEqual(editableDoc(v2));
+    expect(r.machine.doc.blocks[0]!.title).toBeUndefined();
+    expect(r.machine.notice).toEqual({ kind: "rejected", message: "nope", lost: 3 });
   });
 
   it("a failed request undoes the change and reports it", () => {
@@ -102,6 +109,53 @@ describe("draft machine", () => {
     const r = step(machine, { type: "failed", message: "Failed to fetch" });
     expect(r.machine.doc.blocks).toHaveLength(0);
     expect(saveStatus(r.machine)).toBe("error");
+  });
+
+  it("a save answered with a version beyond expected + 1 is a conflict: reload, no replay (S4)", () => {
+    let m = step(initMachine(base), { type: "dispatch", ops: addSets }).machine;
+    m = step(m, { type: "dispatch", ops: rename("queued") }).machine;
+    const jumped = { ...serverApplies(serverApplies(base, rename("Bob's"), "bob"), addSets, "bob") };
+    expect(jumped.version).toBe(3);
+    const r = step(m, { type: "saved", view: jumped });
+    expect(r.batch).toBeNull();
+    expect(r.machine.doc.name).toBe("Bob's");
+    expect(r.machine.buffer).toEqual([]);
+    expect(r.machine.notice).toEqual({ kind: "conflict", by: "bob" });
+    // A no-op batch keeps the version and is not a conflict.
+    const same = step(step(initMachine(base), { type: "dispatch", ops: rename("Test") }).machine, { type: "saved", view: base });
+    expect(same.machine.notice).toBeNull();
+  });
+
+  it("a locked machine refuses edits and records whether the flushing saves succeeded as ours (S1, S2)", () => {
+    let m = step(initMachine(base), { type: "dispatch", ops: addSets }).machine;
+    m = step(m, { type: "lock", action: "publish" }).machine;
+    const refused = step(m, { type: "dispatch", ops: rename("late") });
+    expect(refused.machine).toBe(m);
+    // The queued save succeeds: outcome stays ok, the action may run at the new version.
+    const ok = step(m, { type: "saved", view: serverApplies(base, addSets) }).machine;
+    expect(ok.lock).toEqual({ action: "publish", outcome: "ok" });
+    expect(ok.view.version).toBe(2);
+    // The queued save conflicts or fails: the action must not run.
+    expect(step(m, { type: "conflict", current: serverApplies(base, rename("x"), "bob") }).machine.lock?.outcome).toBe("conflict");
+    expect(step(m, { type: "failed", message: "offline" }).machine.lock?.outcome).toBe("failed");
+    // replaced (the action succeeded) and unlock both release the lock.
+    expect(step(ok, { type: "replaced", view: ok.view }).machine.lock).toBeNull();
+    expect(step(ok, { type: "unlock" }).machine.lock).toBeNull();
+  });
+
+  it("caps a batch at MAX_BATCH_OPS without splitting a dispatched group (S6)", () => {
+    const names = (n: number, tag: string) => ops(...Array.from({ length: n }, (_, k) => ({ op: "setMeta", name: `${tag}${k}` })));
+    let m = step(initMachine(base), { type: "dispatch", ops: rename("first") }).machine;
+    m = step(m, { type: "dispatch", ops: names(30, "a") }).machine;
+    m = step(m, { type: "dispatch", ops: names(30, "b") }).machine;
+    m = step(m, { type: "dispatch", ops: names(5, "c") }).machine;
+    expect(m.inflight?.groups).toHaveLength(1);
+    let r = step(m, { type: "saved", view: serverApplies(base, rename("first")) });
+    expect(r.batch!.ops).toHaveLength(30);
+    r = step(r.machine, { type: "saved", view: serverApplies(r.machine.view, r.batch!.ops) });
+    expect(r.batch!.ops).toHaveLength(35);
+    expect(r.batch!.ops.length).toBeLessThanOrEqual(MAX_BATCH_OPS);
+    expect(r.machine.doc.name).toBe("c4");
   });
 
   it("normalizes ops to their JSON form so the local doc equals what the server will build", () => {

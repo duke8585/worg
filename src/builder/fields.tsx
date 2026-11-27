@@ -2,7 +2,7 @@
  * Small inputs for the builder. They keep their own text while typing and commit a parsed value on blur or Enter, so a
  * half-typed number never becomes an op; steppers commit at once. Out-of-range input is clamped before it is sent.
  */
-import { type KeyboardEvent, useEffect, useId, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { isTimed, type Target } from "../../shared/target";
 
 type NumberProps = {
@@ -30,6 +30,8 @@ export function NumberField({ label, value, onCommit, min, max, step = 1, option
   const id = useId();
   const [text, setText] = useState(value === undefined ? "" : String(value));
   useEffect(() => setText(value === undefined ? "" : String(value)), [value]);
+  // Only typed input commits on blur: focusing and leaving an untouched field must not write (12.3 would round to 12.5).
+  const typed = useRef(false);
   const commit = (raw: string): void => {
     const t = raw.trim().replace(",", ".");
     if (t === "") {
@@ -69,8 +71,15 @@ export function NumberField({ label, value, onCommit, min, max, step = 1, option
           inputMode={step < 1 ? "decimal" : "numeric"}
           value={text}
           placeholder={placeholder}
-          onChange={(e) => setText(e.target.value)}
-          onBlur={(e) => commit(e.target.value)}
+          onChange={(e) => {
+            typed.current = true;
+            setText(e.target.value);
+          }}
+          onBlur={(e) => {
+            if (!typed.current) return;
+            typed.current = false;
+            commit(e.target.value);
+          }}
           onKeyDown={onKey}
         />
         {unit && (unitAlways || text !== "") && <span className="unit">{unit}</span>}
@@ -109,13 +118,20 @@ export function TextField({
   const id = useId();
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
+  const typed = useRef(false);
   const commit = (): void => {
+    if (!typed.current) return;
+    typed.current = false;
     const t = multiline ? text : text.trim();
     if (required && t.trim() === "") {
       setText(value);
       return;
     }
     if (t !== value) onCommit(t);
+  };
+  const onType = (t: string): void => {
+    typed.current = true;
+    setText(t);
   };
   const common = { id, value: text, placeholder, maxLength, onBlur: commit, className };
   return (
@@ -124,9 +140,9 @@ export function TextField({
         {label}
       </label>
       {multiline ? (
-        <textarea {...common} rows={3} onChange={(e) => setText(e.target.value)} />
+        <textarea {...common} rows={3} onChange={(e) => onType(e.target.value)} />
       ) : (
-        <input {...common} type="text" onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+        <input {...common} type="text" onChange={(e) => onType(e.target.value)} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
       )}
     </>
   );
