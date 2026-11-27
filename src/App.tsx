@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { Link, matchRoute, usePath } from "./lib/router";
 import { useSignal } from "./lib/signal";
 import { theme, toggleTheme } from "./lib/theme";
+import { BuilderPage } from "./builder/BuilderPage";
+import { DraftsPage } from "./pages/DraftsPage";
 import { ExerciseList } from "./pages/ExerciseList";
 import { ExercisePage } from "./pages/ExercisePage";
 import { WorkoutList } from "./pages/WorkoutList";
@@ -29,7 +31,7 @@ export function App() {
   };
   return (
     <>
-      <Header user={state.status === "ready" ? state.data.user : undefined} section={route.name === "exercises" || route.name === "exercise" ? "exercises" : "workouts"} />
+      <Header user={state.status === "ready" ? state.data.user : undefined} section={route.name === "exercises" || route.name === "exercise" ? "exercises" : route.name === "drafts" || route.name === "edit" ? "drafts" : "workouts"} />
       <main className="page">
         {ready((data) => {
           switch (route.name) {
@@ -37,6 +39,10 @@ export function App() {
               return <WorkoutList data={data} />;
             case "workout":
               return <WorkoutPage key={route.id} id={route.id} data={data} />;
+            case "drafts":
+              return <DraftsPage data={data} />;
+            case "edit":
+              return <BuilderPage key={route.id} id={route.id} data={data} />;
             case "exercises":
               return <ExerciseList data={data} query={route.query} />;
             case "exercise":
@@ -56,7 +62,7 @@ export function App() {
   );
 }
 
-function Header({ user, section }: { user: string | undefined; section: "workouts" | "exercises" }) {
+function Header({ user, section }: { user: string | undefined; section: "workouts" | "drafts" | "exercises" }) {
   const mode = useSignal(theme);
   const themeLabel = mode === "dark" ? "Switch to light mode" : "Switch to dark mode";
   return (
@@ -67,6 +73,9 @@ function Header({ user, section }: { user: string | undefined; section: "workout
       <nav className="tabs">
         <Link href="/" className={section === "workouts" ? "on" : undefined}>
           Workouts
+        </Link>
+        <Link href="/drafts" className={section === "drafts" ? "on" : undefined}>
+          Drafts
         </Link>
         <Link href="/exercises" className={section === "exercises" ? "on" : undefined}>
           Exercises
@@ -86,7 +95,7 @@ function Header({ user, section }: { user: string | undefined; section: "workout
       </button>
       <form method="post" action="/logout" className="who small">
         {user && <span title="Logged in as">{user}</span>}
-        <button type="submit" className="link">
+        <button type="submit" className="link" title={user ? `Logged in as ${user}` : undefined}>
           log out
         </button>
       </form>
