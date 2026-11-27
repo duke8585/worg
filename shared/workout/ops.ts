@@ -15,7 +15,7 @@
 import { z } from "zod";
 import { ExerciseIdSchema, type Library } from "../exercise";
 import { type BlockId, BlockIdSchema, EditRejected, type ItemId, ItemIdSchema } from "../kinds/kind";
-import { type Block, BlockKindSchema, createBlock, type Item, newItemIn, patchBlock, setItemPrescription } from "../kinds/registry";
+import { type Block, BlockKindSchema, BlockSchema, createBlock, type Item, newItemIn, patchBlock, setItemPrescription } from "../kinds/registry";
 import { BlockInputSchema, emptyDoc, unknownExercises, type WorkoutDoc, type WorkoutDocInput, WorkoutDocInputSchema, WorkoutDocSchema } from "./doc";
 
 /** Position in a list. Omitted = append. Out-of-range is clamped (dragging past the end is not an error). */
@@ -34,7 +34,7 @@ export const EditOpSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("addItems"), blockId: BlockIdSchema, exercises: z.array(ExerciseIdSchema).min(1).max(20), at: At }),
   /** Item ids are unique across the doc, so items are addressed without their block. */
   z.object({ op: z.literal("removeItem"), itemId: ItemIdSchema }),
-  /** Within or across blocks. Across kinds the item gets the target block's default prescription. */
+  /** Within or across blocks. The item keeps its prescription if the target block accepts it, else it gets the target's default (another kind, or a sets mode with a different target rule). */
   z.object({ op: z.literal("moveItem"), itemId: ItemIdSchema, toBlockId: BlockIdSchema, at: At }),
   /** Swap the exercise, keep the prescription ("use trx-row instead of db-row"). */
   z.object({ op: z.literal("replaceItem"), itemId: ItemIdSchema, exercise: ExerciseIdSchema }),
@@ -175,8 +175,11 @@ function applyOne(d: WorkoutDoc, op: EditOp, lib: Library, created: string[]): W
       const { block: from, index: fromIndex, item } = findItem(d, op.itemId);
       const removed = withBlock(d, fromIndex, withoutItem(from, op.itemId));
       const { block: to, index: toIndex } = findBlock(removed, op.toBlockId);
-      const moved = to.kind === from.kind ? item : newItemIn(to, item.id, item.exercise, lib);
-      return withBlock(removed, toIndex, withItem(to, moved, op.at));
+      // Keep the prescription when the target block accepts it (same kind, and for sets the same mode's target rule);
+      // otherwise the item gets the target block's default, as a newly added exercise would.
+      const kept = to.kind === from.kind ? withItem(to, item, op.at) : null;
+      const next = kept && BlockSchema.safeParse(kept).success ? kept : withItem(to, newItemIn(to, item.id, item.exercise, lib), op.at);
+      return withBlock(removed, toIndex, next);
     }
     case "replaceItem": {
       const { block, index } = findItem(d, op.itemId);

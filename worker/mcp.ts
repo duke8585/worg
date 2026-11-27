@@ -292,7 +292,7 @@ export function createWorgServer({ db, user, store, library }: McpContext): McpS
         "- updateBlock{blockId, patch}: title, note and any kind field, e.g. {rounds: 3} or {mode: 'drop'} (switching sets mode reshapes the targets).",
         "- changeKind{blockId, kind | preset}: same exercises, new kind; item prescriptions reset to the new kind's defaults.",
         "- addItems{blockId, exercises: [ids], at?}: new items get the block's default prescription (copied from a sibling where sensible).",
-        "- removeItem{itemId}, moveItem{itemId, toBlockId, at?}, replaceItem{itemId, exercise} (keeps the prescription)",
+        "- removeItem{itemId}, moveItem{itemId, toBlockId, at?} (keeps the prescription if the target block accepts it, else the target's default), replaceItem{itemId, exercise} (keeps the prescription)",
         "- setPrescription{itemId, prescription}: the kind's item fields, merged over the current ones, e.g. {target: {reps: 10}} (emom/amrap) or {sets: 4, targets: [{reps: 8, kg: 16}]} (sets).",
         'Example: {"id":"upper-a","expected_version":7,"ops":[{"op":"replaceItem","itemId":"i5","exercise":"trx-row"},{"op":"updateBlock","blockId":"b2","patch":{"restSeconds":120}}]}',
         "To rewrite most of a workout, removeBlock + addBlock in one call. Returns the new version, the ids this batch created, and the draft's markdown.",

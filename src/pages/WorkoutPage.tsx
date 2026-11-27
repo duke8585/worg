@@ -25,9 +25,19 @@ export function WorkoutPage({ id, data }: { id: string; data: Snapshot }) {
       <p className="small muted">
         {duration(w.doc, lib)} · revision {w.revisionId}
       </p>
-      <Link href={`/workouts/${encodeURIComponent(w.id)}/run`} className="button primary wide big">
-        Start workout
-      </Link>
+      {w.hasDraft && (
+        <p className="draft-note small">
+          Someone is editing this workout. This is the published version until the draft is published.
+        </p>
+      )}
+      <div className="workout-actions">
+        <Link href={`/workouts/${encodeURIComponent(w.id)}/run`} className="button primary big">
+          Start workout
+        </Link>
+        <Link href={`/workouts/${encodeURIComponent(w.id)}/edit`} className="button big">
+          {w.hasDraft ? "Edit draft" : "Edit"}
+        </Link>
+      </div>
       {w.doc.notes && <p className="notes">{w.doc.notes}</p>}
       <ol className="blocks">
         {w.doc.blocks.map((b) => {
