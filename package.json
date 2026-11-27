@@ -13,7 +13,11 @@
     "test": "vitest run",
     "seed": "sh scripts/seed.sh",
     "db:migrate": "wrangler d1 migrations apply DB --local -c wrangler.jsonc",
-    "db:migrate:remote": "wrangler d1 migrations apply DB --remote -c wrangler.jsonc"
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote -c wrangler.jsonc",
+    "db:migrate:stg": "wrangler d1 migrations apply DB --remote -c wrangler.jsonc --env stg",
+    "deploy": "npm run build && wrangler deploy",
+    "deploy:stg": "CLOUDFLARE_ENV=stg npm run build && wrangler deploy",
+    "seed:remote": "sh scripts/seed-remote.sh"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "1.2.4",
