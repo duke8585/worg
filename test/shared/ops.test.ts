@@ -11,6 +11,10 @@ const ok = (r: ApplyResult) => {
 const ops = (...o: unknown[]) => o as EditOp[];
 const upperA = () => ok(buildDoc(UPPER_A, LIB)).doc;
 const block = (doc: WorkoutDoc, id: string) => doc.blocks.find((b) => b.id === id)!;
+const pick = (item: object) => {
+  const { id: _id, exercise: _e, ...prescription } = item as Record<string, unknown>;
+  return prescription;
+};
 
 describe("buildDoc", () => {
   it("builds Upper A with sequential ids and the authored prescriptions", () => {
@@ -138,9 +142,14 @@ describe("applyOps", () => {
     const d = ok(applyOps(upperA(), ops({ op: "updateBlock", blockId: "b3", patch: { mode: "straight" } }, { op: "moveItem", itemId: "i4", toBlockId: "b3" }), LIB)).doc;
     expect(block(d, "b3").items[1]).toEqual({ id: "i4", exercise: "db-floor-press", sets: 4, targets: [{ reps: 8, kg: 16 }] });
   });
-  it("moveItem into a block whose rules the item breaks fails at that op", () => {
-    const r = applyOps(upperA(), ops({ op: "moveItem", itemId: "i4", toBlockId: "b3" }), LIB);
-    expect(r).toMatchObject({ ok: false, error: { opIndex: 0 } });
+  it("moveItem into a sets block with another mode gives the item that block's default (MCP and builder drag alike)", () => {
+    // straight (1 target) -> drop: a new exercise in the drop block copies its last item's chain.
+    let d = ok(applyOps(upperA(), ops({ op: "moveItem", itemId: "i4", toBlockId: "b3" }), LIB)).doc;
+    expect(block(d, "b3").items[1]).toEqual({ id: "i4", exercise: "db-floor-press", sets: 3, targets: [{ reps: 12, kg: 10 }, { reps: 10, kg: 8 }, { reps: 8, kg: 6 }] });
+    // drop chain -> straight: the target block's last item (1 target) is copied.
+    d = ok(applyOps(upperA(), ops({ op: "moveItem", itemId: "i6", toBlockId: "b2", at: 0 }), LIB)).doc;
+    expect(block(d, "b2").items[0]).toEqual({ id: "i6", exercise: "db-skull-crusher", ...pick(block(upperA(), "b2").items[1]!) });
+    expect(block(d, "b2").items[0]).toMatchObject({ targets: [expect.anything()] });
   });
   it("replaceItem keeps the prescription", () => {
     const d = ok(applyOps(upperA(), ops({ op: "replaceItem", itemId: "i4", exercise: "push-up" }), LIB)).doc;
