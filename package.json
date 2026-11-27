@@ -15,8 +15,8 @@
     "db:migrate": "wrangler d1 migrations apply DB --local -c wrangler.jsonc",
     "db:migrate:remote": "env -u CLOUDFLARE_ENV wrangler d1 migrations apply DB --remote -c wrangler.jsonc",
     "db:migrate:stg": "sh scripts/require-env.sh stg && wrangler d1 migrations apply DB --remote -c wrangler.jsonc --env stg",
-    "deploy": "env -u CLOUDFLARE_ENV npm run build && wrangler deploy",
-    "deploy:stg": "sh scripts/require-env.sh stg && CLOUDFLARE_ENV=stg npm run build && wrangler deploy",
+    "deploy": "env -u CLOUDFLARE_ENV sh -c 'npm run build && wrangler deploy'",
+    "deploy:stg": "sh scripts/require-env.sh stg && CLOUDFLARE_ENV=stg sh -c 'npm run build && wrangler deploy'",
     "seed:remote": "sh scripts/seed-remote.sh"
   },
   "dependencies": {
