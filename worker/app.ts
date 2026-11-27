@@ -10,9 +10,10 @@ import { SessionInputSchema } from "../shared/session";
 import { WorkoutDocInputSchema } from "../shared/workout/doc";
 import { EditOpSchema } from "../shared/workout/ops";
 import { NewerDocError, StoredDocError } from "../shared/workout/upcast";
-import { type AuthEnv, authRoutes, PUBLIC_PATHS, requestUser, unauthenticated } from "./auth";
+import { type AuthEnv, authRoutes, devLoginEnabled, PUBLIC_PATHS, requestUser, unauthenticated } from "./auth";
 import { archiveExercise, createExercise, type ExerciseWrite, findExercises, getExercise, loadLibrary, replaceExercise } from "./exercises";
 import type { User } from "./session";
+import { seed } from "./seed";
 import { listSessions, recordSession } from "./sessions";
 import { type WorkoutStore, workoutStore, type WriteResult } from "./workouts";
 
@@ -183,6 +184,15 @@ app.post("/workouts/:id/unarchive", async (c) => {
 
 /** Maintenance after an index-shape change (migrations/0001_init.sql, workout_exercises). Safe to rerun. */
 app.post("/admin/reindex", async (c) => c.json(await c.get("store").rebuildIndex()));
+
+/**
+ * Local dev only (same gate as the dev login: DEV_LOGIN=true and a loopback host): import the EB seed (worker/seed.ts) as
+ * the logged-in user. Idempotent. `npm run seed` calls it. Answers 404 anywhere else, so a deployed Worker has no seed route.
+ */
+app.post("/dev/seed", async (c) => {
+  if (!devLoginEnabled(new URL(c.req.url), c.env)) return c.json({ error: "not_found" }, 404);
+  return c.json(await seed(c.env.DB, c.get("user")));
+});
 
 // ---------- sessions ----------
 app.get("/sessions", async (c) => {

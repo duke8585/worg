@@ -1,0 +1,99 @@
+/**
+ * Seed (U3): exercise-blocks' library and presets, imported into worg. Data comes from worker/seedData.ts, a generated
+ * copy of EB (scripts/vendor-eb-seed.mjs); this file is the mapping.
+ *
+ *   exercises  EB id kept (presets reference it), EB equipment tags (dumbbell, trx, hyper-bench) move to `equipment`,
+ *              every other tag stays a tag, missing intensity/sideMode get EB's defaults (work, single).
+ *   presets    one `timed` block, one round, items in EB's play order (stable sort warmup -> work -> peak, as EB's
+ *              buildWorkout does). EB plays a preset as one work block per exercise (default 60s, the total for both
+ *              sides, halfway beep) and then waits; worg's `timed` gives the same work block and a halfway beep for
+ *              leftRight exercises, and replaces EB's open rest with a fixed short rest (rationale.md, reconciliation).
+ *
+ * Idempotent: existing exercise ids are left as they are (edits survive a reseed), and a preset whose workout id exists
+ * is skipped, except a never-published one (a seed that stopped between create and publish), which gets published.
+ * Workouts are written through workoutStore with via "seed", so revisions record the seed as their source.
+ */
+import { type ExerciseId, ExerciseIdSchema, type ExerciseInput, ExerciseInputSchema, type Library } from "../shared/exercise";
+import type { WorkoutDocInput } from "../shared/workout/doc";
+import { insertExercisesKeepingIds, loadLibrary, slugify } from "./exercises";
+import { EB_EXERCISES, EB_PRESETS, type EbExercise, type EbPreset } from "./seedData";
+import { workoutStore } from "./workouts";
+
+/** The EB tags that name kit (EB inventory v13). Everything else in EB's tags is a tag in worg too. */
+export const EB_EQUIPMENT_TAGS: ReadonlySet<string> = new Set(["dumbbell", "trx", "hyper-bench"]);
+
+/** EB's default timer (src/lib/storage.ts exerciseSeconds: 60) and the rest worg puts between exercises. */
+export const EB_TIMER = { workSeconds: 60, restSeconds: 15 } as const;
+
+const RANK = { warmup: 0, work: 1, peak: 2 } as const;
+
+export function ebExercise(e: EbExercise): { id: ExerciseId; input: ExerciseInput } {
+  return {
+    id: ExerciseIdSchema.parse(e.id),
+    input: ExerciseInputSchema.parse({
+      name: e.name,
+      groups: e.groups,
+      tags: e.tags.filter((t) => !EB_EQUIPMENT_TAGS.has(t)),
+      equipment: e.tags.filter((t) => EB_EQUIPMENT_TAGS.has(t)),
+      intensity: e.intensity ?? "work",
+      sideMode: e.sideMode ?? "single",
+      description: e.description,
+      notes: e.notes,
+      links: e.links ?? [],
+      videoUrl: e.videoUrl,
+    }),
+  };
+}
+
+/** An EB preset in worg's authoring form. Ids not in `lib` are dropped (EB reports them as missing and plays the rest). */
+export function ebPresetDoc(p: EbPreset, lib: Library): { input: WorkoutDocInput; missing: string[] } {
+  const known = p.exerciseIds.filter((id) => lib.has(id as ExerciseId));
+  const missing = p.exerciseIds.filter((id) => !lib.has(id as ExerciseId));
+  const rank = (id: string) => RANK[lib.get(id as ExerciseId)!.intensity];
+  const items = known.map((id, n) => ({ id, n })).sort((a, b) => rank(a.id) - rank(b.id) || a.n - b.n);
+  return {
+    input: {
+      name: p.name,
+      focus: p.focus,
+      notes: `From exercise-blocks preset "${p.id}": ${EB_TIMER.workSeconds}s per exercise (total for both sides, beep at the half to switch), warmups first.`,
+      blocks: [{ kind: "timed", title: "Circuit", ...EB_TIMER, rounds: 1, items: items.map((i) => i.id as ExerciseId) }],
+    },
+    missing,
+  };
+}
+
+export type SeedReport = {
+  exercises: { inserted: number; existing: number };
+  workouts: { published: string[]; existing: string[]; failed: { id: string; reason: string }[]; missingExercises: Record<string, string[]> };
+};
+
+export async function seed(db: D1Database, user: string, now: string = new Date().toISOString()): Promise<SeedReport> {
+  const rows = EB_EXERCISES.map(ebExercise);
+  const inserted = await insertExercisesKeepingIds(db, rows, user, now);
+  const lib = await loadLibrary(db);
+  const store = workoutStore(db, { user, via: "seed" }, async () => lib);
+  const report: SeedReport = {
+    exercises: { inserted: inserted.length, existing: rows.length - inserted.length },
+    workouts: { published: [], existing: [], failed: [], missingExercises: {} },
+  };
+  for (const preset of EB_PRESETS) {
+    const id = slugify(preset.name);
+    const { input, missing } = ebPresetDoc(preset, lib);
+    if (missing.length > 0) report.workouts.missingExercises[preset.id] = missing;
+    // Anything already at this id (published, archived, or someone's draft) is left alone: the seed only publishes what it creates.
+    if (await store.get(id)) {
+      report.workouts.existing.push(id);
+      continue;
+    }
+    const created = await store.create(input);
+    if (!created.ok) {
+      report.workouts.failed.push({ id, reason: JSON.stringify(created) });
+      continue;
+    }
+    const view = created.view;
+    const published = await store.publish(view.id, view.version);
+    if (published.ok) report.workouts.published.push(view.id);
+    else report.workouts.failed.push({ id: view.id, reason: JSON.stringify(published) });
+  }
+  return report;
+}

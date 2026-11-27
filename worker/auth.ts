@@ -223,12 +223,13 @@ export function page(status: number, body: string, headers: Headers = new Header
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><title>${escapeHtml(opts.title ?? "Log in")} - worg</title>
-<style>body{font:16px/1.4 system-ui,sans-serif;background:#fffaf5;color:#1c1917;display:grid;place-items:center;min-height:100vh;margin:0}
-main{background:#fff;padding:1.5rem;border-radius:12px;box-shadow:0 1px 4px #0002;width:min(20rem,90vw);display:grid;gap:.75rem}
-.btn,button{font:inherit;padding:.6rem;border-radius:8px;border:0;background:#c2410c;color:#fff;text-align:center;text-decoration:none;cursor:pointer}
-.btn.gh{background:#24292f}form{display:grid;gap:.5rem;border-top:1px dashed #d6d3d1;padding-top:.75rem}
-.err{color:#b91c1c;margin:0}.muted{color:#78716c;font-size:.875rem;margin:0}h1{font-size:1.2rem;margin:0}
-button.secondary{background:#e7e5e4;color:#1c1917}</style></head>
+<style>:root{color-scheme:light dark}body{font:16px/1.5 ui-sans-serif,system-ui,-apple-system,sans-serif;background:#eef8f5;color:#0e2a2b;display:grid;place-items:center;min-height:100vh;margin:0}
+main{background:#fff;padding:1.75rem;border-radius:16px;border:1px solid #d3e8e3;box-shadow:0 2px 4px #0e2a2b0a,0 8px 24px #0e2a2b14;width:min(20rem,90vw);display:grid;gap:.75rem}
+.btn,button{font:inherit;font-weight:600;padding:.7rem;border-radius:12px;border:0;background:#0f7c6e;color:#fff;text-align:center;text-decoration:none;cursor:pointer}
+.btn.gh{background:#24292f}form{display:grid;gap:.5rem;border-top:1px dashed #b5d8d0;padding-top:.75rem}
+.err{color:#c43d3d;margin:0}.muted{color:#557370;font-size:.875rem;margin:0}h1{font-size:1.3rem;letter-spacing:-.02em;margin:0}
+button.secondary{background:#d5f2ea;color:#0b6b5f}
+@media (prefers-color-scheme:dark){body{background:#0b1c1f;color:#e2f3ef}main{background:#11292c;border-color:#1f3d3e}.btn,button{background:#5fd4bf;color:#04231e}.btn.gh{background:#e2f3ef;color:#0b1c1f}form{border-color:#2b5352}.err{color:#ff8a80}.muted{color:#93b3ae}button.secondary{background:#12403a;color:#6fe0cb}}</style></head>
 <body><main><h1>worg</h1>${body}</main></body></html>`;
   headers.set("cache-control", "no-store");
   headers.set("content-type", "text/html; charset=utf-8");
@@ -278,7 +279,8 @@ export function safeNext(raw: string | null | undefined): string {
 }
 
 const LOOPBACK: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"]);
-const devLoginEnabled = (url: URL, env: AuthEnv): boolean => env.DEV_LOGIN === "true" && LOOPBACK.has(url.hostname);
+/** DEV_LOGIN=true on a loopback host. Also gates the dev-only seed route (app.ts). */
+export const devLoginEnabled = (url: URL, env: AuthEnv): boolean => env.DEV_LOGIN === "true" && LOOPBACK.has(url.hostname);
 
 // ---------- routes ----------
 

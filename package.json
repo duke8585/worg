@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.worker.json && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.test.json",
     "lint": "biome lint .",
     "test": "vitest run",
+    "seed": "sh scripts/seed.sh",
     "db:migrate": "wrangler d1 migrations apply DB --local -c wrangler.jsonc",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote -c wrangler.jsonc"
   },
