@@ -24,13 +24,16 @@ export type Route =
   | { name: "drafts" }
   | { name: "exercises"; query: string }
   | { name: "exercise"; id: string }
+  | { name: "help" }
+  | { name: "demo"; id: string }
   | { name: "notFound" };
 
 export function matchRoute(full: string): Route {
-  const [pathPart, query = ""] = full.split("?");
+  const [pathPart, query = ""] = full.split("#")[0]!.split("?");
   const p = pathPart!.replace(/\/+$/, "") || "/";
   if (p === "/") return { name: "workouts" };
   if (p === "/drafts") return { name: "drafts" };
+  if (p === "/help") return { name: "help" };
   if (p === "/exercises") return { name: "exercises", query: new URLSearchParams(query).get("q") ?? "" };
   let m = p.match(/^\/workouts\/([^/]+)\/run$/);
   if (m) return { name: "run", id: decodeURIComponent(m[1]!) };
@@ -38,6 +41,8 @@ export function matchRoute(full: string): Route {
   if (m) return { name: "edit", id: decodeURIComponent(m[1]!) };
   m = p.match(/^\/workouts\/([^/]+)$/);
   if (m) return { name: "workout", id: decodeURIComponent(m[1]!) };
+  m = p.match(/^\/help\/try\/([^/]+)$/);
+  if (m) return { name: "demo", id: decodeURIComponent(m[1]!) };
   m = p.match(/^\/exercises\/([^/]+)$/);
   if (m) return { name: "exercise", id: decodeURIComponent(m[1]!) };
   return { name: "notFound" };

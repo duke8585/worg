@@ -2037,3 +2037,128 @@ fieldset.chips {
 .run-lines .chain-bars {
   flex-basis: 100%;
 }
+
+/* ---- help page and demo runs ---- */
+.help-link {
+  font-weight: 800;
+  font-size: 1.05rem;
+  text-decoration: none;
+  color: var(--muted);
+}
+.help-link:hover {
+  color: var(--accent-strong);
+}
+@media (max-width: 30rem) {
+  .header-icon {
+    width: 2.1rem;
+    padding: 0.3rem;
+  }
+  .tabs a {
+    padding: 0.35rem 0.4rem;
+  }
+}
+.builder-top-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.help-btn {
+  min-height: 2.25rem;
+  min-width: 2.25rem;
+  padding: 0;
+  border-radius: 999px;
+  font-weight: 800;
+  color: var(--muted);
+}
+.help-chips {
+  margin: 0.25rem 0 1rem;
+}
+.help-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.9rem;
+}
+.help-card {
+  display: grid;
+  gap: 0.5rem;
+  padding: 1rem;
+  border-radius: var(--radius);
+  background: var(--card);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+  scroll-margin-top: 4.5rem;
+}
+.help-card .kind.mini {
+  margin-left: 0;
+}
+.help-card h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+.help-card p {
+  margin: 0;
+}
+.strip {
+  display: flex;
+  gap: 2px;
+  height: 1.6rem;
+}
+.strip .seg {
+  flex-basis: 0;
+  min-width: 4px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  overflow: hidden;
+}
+.seg.work {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.seg.rest {
+  background: var(--rest);
+  color: var(--accent-ink);
+}
+.seg.tap {
+  background: color-mix(in srgb, var(--muted) 35%, var(--surface));
+  color: var(--fg);
+}
+.legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.9rem;
+}
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.legend .seg {
+  display: inline-block;
+  width: 0.9rem;
+  height: 0.9rem;
+  border-radius: 3px;
+}
+.try-it {
+  justify-self: start;
+}
+.demo-banner {
+  margin: 0.5rem 0 0;
+  padding: 0.35rem 0.75rem;
+  border-radius: 999px;
+  justify-self: center;
+  width: fit-content;
+  margin-inline: auto;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 12%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
+}

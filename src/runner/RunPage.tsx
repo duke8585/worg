@@ -3,7 +3,7 @@
  * state machine (shared/runner/player.ts); this file feeds it events (a 200ms tick, taps, buttons), plays the cues it
  * returns and renders `view()`. It knows segments, never block kinds.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { exerciseLabel, type Library } from "../../shared/exercise";
 import { compileProgram } from "../../shared/runner/compile";
 import { type PlayerEvent, type PlayerState, start, step, view } from "../../shared/runner/player";
@@ -14,6 +14,8 @@ import { api } from "../lib/api";
 import { clock } from "../lib/format";
 import { Link, navigate } from "../lib/router";
 import type { PublishedWorkout, Snapshot } from "../store/snapshot";
+import type { WorkoutDoc } from "../../shared/workout/doc";
+import { DEMO_LIBRARY, demoById, demoDoc } from "../../shared/workout/demos";
 import { playCue, unlockAudio } from "./audio";
 import { useWakeLock } from "./wakeLock";
 
@@ -30,11 +32,58 @@ export function RunPage({ id, data }: { id: string; data: Snapshot }) {
       </main>
     );
   }
-  return <Runner workout={workout} lib={data.library} />;
+  const back = `/workouts/${encodeURIComponent(workout.id)}`;
+  return (
+    <Runner
+      source={{
+        doc: workout.doc,
+        lib: data.library,
+        back: { href: back, label: workout.doc.name },
+        confirmLeave: true,
+        banner: null,
+        finish: (early) => <Finish workout={workout} early={early} />,
+      }}
+    />
+  );
 }
 
-function Runner({ workout, lib }: { workout: PublishedWorkout; lib: Library }) {
-  const program = useMemo(() => compileProgram(workout.doc, lib), [workout, lib]);
+/** A help page example (shared/workout/demos.ts) in the real runner: own in-memory library, nothing recorded. */
+export function DemoRunPage({ id }: { id: string }) {
+  const demo = demoById(id);
+  const doc = useMemo(() => (demo ? demoDoc(demo) : null), [demo]);
+  if (!demo || !doc) {
+    return (
+      <main className="page">
+        <p>
+          No example "{id}". <Link href="/help">Block types</Link>
+        </p>
+      </main>
+    );
+  }
+  const back = { href: `/help#${demo.id}`, label: "Block types" };
+  return <Runner source={{ doc, lib: DEMO_LIBRARY, back, confirmLeave: false, banner: "Demo · not saved", finish: () => <DemoFinish name={doc.name} back={back.href} /> }} />;
+}
+
+/**
+ * What the runner plays. A published workout records a session at the end; a demo never writes anything (no session,
+ * no API call) and says so in a banner.
+ */
+type RunSource = {
+  doc: WorkoutDoc;
+  lib: Library;
+  /** Where close and the overview's back link go. */
+  back: { href: string; label: string };
+  /** Ask before leaving mid-run (a demo just leaves). */
+  confirmLeave: boolean;
+  /** Shown above the overview and the run screen, e.g. "Demo · not saved". */
+  banner: string | null;
+  /** The end screen; `early` when the user ended the workout before the last segment. */
+  finish: (early: boolean) => ReactNode;
+};
+
+function Runner({ source }: { source: RunSource }) {
+  const { doc, lib } = source;
+  const program = useMemo(() => compileProgram(doc, lib), [doc, lib]);
   const [player, setPlayer] = useState<PlayerState | null>(null);
   const [ended, setEnded] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -75,8 +124,8 @@ function Runner({ workout, lib }: { workout: PublishedWorkout; lib: Library }) {
     setNow(Date.now());
   };
 
-  if (player === null) return <Overview workout={workout} program={program} lib={lib} onStart={begin} />;
-  if (player.finished || ended) return <Finish workout={workout} early={!player.finished} />;
+  if (player === null) return <Overview source={source} program={program} onStart={begin} />;
+  if (player.finished || ended) return source.finish(!player.finished);
 
   const v = view(program, player, now);
   const seg = v.current!;
@@ -94,7 +143,7 @@ function Runner({ workout, lib }: { workout: PublishedWorkout; lib: Library }) {
           className="ghost icon"
           aria-label="Close runner"
           onClick={() => {
-            if (confirm("Leave the workout? Progress is not kept.")) navigate(`/workouts/${encodeURIComponent(workout.id)}`);
+            if (!source.confirmLeave || confirm("Leave the workout? Progress is not kept.")) navigate(source.back.href);
           }}
         >
           ✕
@@ -102,8 +151,9 @@ function Runner({ workout, lib }: { workout: PublishedWorkout; lib: Library }) {
         <span className="small">
           {block.title} · block {v.blockIndex + 1}/{program.blocks.length}
         </span>
-        <span className="small muted">{workout.doc.name}</span>
+        <span className="small muted">{doc.name}</span>
       </div>
+      {source.banner && <Banner text={source.banner} />}
       <progress max={program.segments.length} value={player.index} aria-label="Workout progress" />
 
       <h2 className="run-heading">{seg.heading}</h2>
@@ -220,13 +270,15 @@ function RunLine({ line, lib, seg, seconds }: { line: Line; lib: Library; seg: S
   );
 }
 
-function Overview({ workout, program, lib, onStart }: { workout: PublishedWorkout; program: Program; lib: Library; onStart: () => void }) {
+function Overview({ source, program, onStart }: { source: RunSource; program: Program; onStart: () => void }) {
+  const { doc, lib } = source;
   return (
     <main className="page">
       <p className="small">
-        <Link href={`/workouts/${encodeURIComponent(workout.id)}`}>← {workout.doc.name}</Link>
+        <Link href={source.back.href}>← {source.back.label}</Link>
       </p>
-      <h1>{workout.doc.name}</h1>
+      {source.banner && <Banner text={source.banner} />}
+      <h1>{doc.name}</h1>
       <ol className="blocks compact">
         {program.blocks.map((b) => {
           const first = program.segments[b.firstSegment]!;
@@ -243,6 +295,24 @@ function Overview({ workout, program, lib, onStart }: { workout: PublishedWorkou
         Start
       </button>
       <p className="small muted center">Sound on: beeps at the halfway (switch sides), 3-2-1 and the end.</p>
+    </main>
+  );
+}
+
+const Banner = ({ text }: { text: string }) => (
+  <p className="demo-banner" role="note">
+    {text}
+  </p>
+);
+
+function DemoFinish({ name, back }: { name: string; back: string }) {
+  return (
+    <main className="page finish">
+      <h1>Demo finished</h1>
+      <p className="muted">{name}. Nothing was saved.</p>
+      <Link href={back} className="button primary wide big">
+        Back to block types
+      </Link>
     </main>
   );
 }
