@@ -8,9 +8,11 @@
  */
 import type { ReactNode } from "react";
 import type { Block, BlockByKind, BlockKind } from "../../shared/kinds/registry";
-import type { Target } from "../../shared/target";
+import { GLOSSARY, type GlossaryKey } from "../../shared/glossary";
 import type { EditOp } from "../../shared/workout/ops";
 import { NumberField, TargetEditor } from "./fields";
+import { Info } from "./Info";
+import { LadderEditor } from "./LadderEditor";
 
 export type KindEditorProps<K extends BlockKind> = {
   block: BlockByKind[K];
@@ -54,102 +56,75 @@ const ItemTarget = ({ block, dispatch, itemId }: KindEditorProps<"emom" | "amrap
   return <TargetEditor label="Target" target={item.target} onChange={(target) => dispatch([{ op: "setPrescription", itemId: item.id, prescription: { target } }])} />;
 };
 
-const MODES: { mode: SetsMode; label: string }[] = [
-  { mode: "straight", label: "Straight" },
-  { mode: "pyramid", label: "Pyramid" },
-  { mode: "drop", label: "Drop" },
+const MODES: { mode: SetsMode; label: string; info: GlossaryKey }[] = [
+  { mode: "straight", label: "Straight", info: "straight" },
+  { mode: "pyramid", label: "Pyramid", info: "pyramid" },
+  { mode: "drop", label: "Drop", info: "dropSet" },
 ];
 
 function SetsFields(props: KindEditorProps<"sets">): ReactNode {
   const { block } = props;
+  const mode = MODES.find((m) => m.mode === block.mode)!;
+  const rest = block.mode === "drop" ? GLOSSARY.restBetweenDrops : GLOSSARY.restBetweenSets;
   return (
     <Row>
-      <div className="segmented" role="radiogroup" aria-label="Set mode">
-        {MODES.map((m) => (
-          // biome-ignore lint/a11y/useSemanticElements: segmented buttons, styled as one control
-          <button key={m.mode} type="button" role="radio" aria-checked={block.mode === m.mode} className={block.mode === m.mode ? "on" : undefined} onClick={() => block.mode !== m.mode && update(props, { mode: m.mode })}>
-            {m.label}
-          </button>
-        ))}
+      <div className="mode-row">
+        <div className="segmented" role="radiogroup" aria-label="Set mode">
+          {MODES.map((m) => (
+            // biome-ignore lint/a11y/useSemanticElements: segmented buttons, styled as one control
+            <button key={m.mode} type="button" role="radio" aria-checked={block.mode === m.mode} className={block.mode === m.mode ? "on" : undefined} onClick={() => block.mode !== m.mode && update(props, { mode: m.mode })}>
+              {m.label}
+            </button>
+          ))}
+        </div>
+        <Info term={mode.info} />
       </div>
-      <NumberField label="Rest" unit="s" value={block.restSeconds} min={0} max={600} step={15} stepper onCommit={(n) => n !== undefined && update(props, { restSeconds: n })} />
+      <NumberField
+        label={rest.term}
+        info={block.mode === "drop" ? "restBetweenDrops" : "restBetweenSets"}
+        unit="s"
+        value={block.restSeconds}
+        min={0}
+        max={600}
+        step={block.mode === "drop" ? 5 : 15}
+        stepper
+        onCommit={(n) => n !== undefined && update(props, { restSeconds: n })}
+      />
+      {block.mode !== "straight" && (
+        <NumberField label={GLOSSARY.rounds.term} info="rounds" value={block.rounds} min={1} max={20} stepper onCommit={(n) => n !== undefined && update(props, { rounds: n })} />
+      )}
+      {block.mode !== "straight" && block.rounds > 1 && (
+        <NumberField
+          label={GLOSSARY.restBetweenRounds.term}
+          info="restBetweenRounds"
+          unit="s"
+          value={block.roundRestSeconds}
+          min={0}
+          max={600}
+          step={15}
+          stepper
+          onCommit={(n) => n !== undefined && update(props, { roundRestSeconds: n })}
+        />
+      )}
     </Row>
   );
 }
 
-/** One item of a sets block: set count, then one target (straight), one per set (pyramid) or a drop chain. */
+/** One item of a sets block: straight is sets x one target; pyramid and drop are a ladder (LadderEditor). */
 function SetsItemPrescription({ block, dispatch, itemId }: KindEditorProps<"sets"> & { itemId: SetsItem["id"] }): ReactNode {
   const item = block.items.find((i) => i.id === itemId);
   if (!item) return null;
-  const set = (p: Partial<Pick<SetsItem, "sets" | "targets">>): void => dispatch([{ op: "setPrescription", itemId, prescription: p }]);
-  const setTarget = (n: number, t: Target): void => set({ targets: item.targets.map((x, k) => (k === n ? t : x)) });
-  const onSets = (sets: number): void => {
-    // Pyramid keeps one target per set: grow by repeating the last, shrink from the end.
-    if (block.mode !== "pyramid") {
-      set({ sets });
-      return;
-    }
-    const last = item.targets.at(-1)!;
-    set({ sets, targets: Array.from({ length: sets }, (_, k) => item.targets[k] ?? last) });
-  };
-  const sets = <NumberField label="Sets" value={item.sets} min={1} max={20} stepper onCommit={(n) => n !== undefined && onSets(n)} className="sets-count" />;
-  if (block.mode === "straight") {
-    return (
-      <div className="presc">
-        {sets}
-        <span className="times" aria-hidden="true">
-          ×
-        </span>
-        <TargetEditor label="Target" target={item.targets[0]!} onChange={(t) => setTarget(0, t)} />
-      </div>
-    );
-  }
-  if (block.mode === "pyramid") {
-    return (
-      <div className="presc stack">
-        {sets}
-        <ol className="steps">
-          {item.targets.map((t, k) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: a pyramid step is its position
-            <li key={k}>
-              <span className="step-label">Set {k + 1}</span>
-              <TargetEditor label={`Set ${k + 1}`} target={t} onChange={(x) => setTarget(k, x)} />
-            </li>
-          ))}
-        </ol>
-      </div>
-    );
-  }
+  const set = (p: Record<string, unknown>): void => dispatch([{ op: "setPrescription", itemId, prescription: p }]);
+  if (block.mode !== "straight") return <LadderEditor mode={block.mode} item={item} rounds={block.rounds} onPrescription={set} />;
   return (
-    <div className="presc stack">
-      {sets}
-      <ol className="steps drops">
-        {item.targets.map((t, k) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: a drop step is its position
-          <li key={k}>
-            <span className="step-label">{k === 0 ? "Start" : `Drop ${k}`}</span>
-            <TargetEditor label={k === 0 ? "Start" : `Drop ${k}`} target={t} onChange={(x) => setTarget(k, x)} />
-            {item.targets.length > 2 && (
-              <button type="button" className="ghost icon small-icon" aria-label={`Remove drop ${k}`} onClick={() => set({ targets: item.targets.filter((_, n) => n !== k) })}>
-                ×
-              </button>
-            )}
-          </li>
-        ))}
-      </ol>
-      {item.targets.length < 20 && (
-        <button type="button" className="link add-drop" onClick={() => set({ targets: [...item.targets, lighter(item.targets.at(-1)!)] })}>
-          + add drop
-        </button>
-      )}
+    <div className="presc">
+      <NumberField label="Sets" value={item.sets} min={1} max={20} stepper onCommit={(n) => n !== undefined && set({ sets: n })} className="sets-count" />
+      <span className="times" aria-hidden="true">
+        ×
+      </span>
+      <TargetEditor label="Target" target={item.targets[0]!} onChange={(t) => set({ targets: [t] })} />
     </div>
   );
-}
-
-/** A next drop step to edit: 80% of the load, same amount. */
-function lighter(t: Target): Target {
-  if (t.kg === undefined) return { ...t };
-  return { ...t, kg: Math.max(0.5, Math.round(t.kg * 0.8 * 2) / 2) };
 }
 
 export const KIND_EDITORS: { [K in BlockKind]: KindEditor<K> } = {

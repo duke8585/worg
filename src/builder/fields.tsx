@@ -2,8 +2,10 @@
  * Small inputs for the builder. They keep their own text while typing and commit a parsed value on blur or Enter, so a
  * half-typed number never becomes an op; steppers commit at once. Out-of-range input is clamped before it is sent.
  */
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import type { GlossaryKey } from "../../shared/glossary";
 import { isTimed, type Target } from "../../shared/target";
+import { Info } from "./Info";
 
 type NumberProps = {
   label: string;
@@ -22,11 +24,13 @@ type NumberProps = {
   hideLabel?: boolean;
   placeholder?: string;
   className?: string;
+  /** Glossary term explained by an "i" next to the label. */
+  info?: GlossaryKey;
 };
 
 const clamp = (n: number, min: number, max: number): number => Math.min(max, Math.max(min, n));
 
-export function NumberField({ label, value, onCommit, min, max, step = 1, optional, unit, unitAlways, stepper, hideLabel, placeholder, className }: NumberProps) {
+export function NumberField({ label, value, onCommit, min, max, step = 1, optional, unit, unitAlways, stepper, hideLabel, placeholder, className, info }: NumberProps) {
   const id = useId();
   const [text, setText] = useState(value === undefined ? "" : String(value));
   useEffect(() => setText(value === undefined ? "" : String(value)), [value]);
@@ -56,9 +60,11 @@ export function NumberField({ label, value, onCommit, min, max, step = 1, option
   const bump = (d: number): void => commit(String((value ?? min) + d));
   return (
     <div className={`num${className ? ` ${className}` : ""}`}>
-      <label htmlFor={id} className={hideLabel ? "sr-only" : "num-label"}>
-        {label}
-      </label>
+      <LabelRow info={info}>
+        <label htmlFor={id} className={hideLabel ? "sr-only" : "num-label"}>
+          {label}
+        </label>
+      </LabelRow>
       <div className="num-box">
         {stepper && (
           <button type="button" className="step" aria-label={`${label} minus ${step}`} onClick={() => bump(-step)} disabled={value !== undefined && value <= min}>
@@ -89,6 +95,17 @@ export function NumberField({ label, value, onCommit, min, max, step = 1, option
           </button>
         )}
       </div>
+    </div>
+  );
+}
+
+/** A field label with an optional "i" beside it. */
+export function LabelRow({ info, children }: { info?: GlossaryKey | undefined; children: ReactNode }) {
+  if (!info) return <>{children}</>;
+  return (
+    <div className="label-row">
+      {children}
+      <Info term={info} />
     </div>
   );
 }

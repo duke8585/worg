@@ -82,6 +82,12 @@ export type KindSpec<K extends string, F extends z.ZodRawShape, P extends z.ZodR
   newItem(block: B, exercise: ExerciseId, lib: Library): PrescriptionOf<B & { items: unknown[] }>;
   /** Override only when one field reshapes others (sets: mode switch rewrites item targets). Default: shallow merge. */
   applyPatch?(block: B, patch: PatchOf<B>): B;
+  /**
+   * setPrescription's merge, before the strict parse. Override only when one prescription field generates others
+   * (sets: a `ladder` calculates `targets`). `patch` is unvalidated. Default: shallow merge over `current`.
+   * May throw EditRejected for an edit that can't be applied.
+   */
+  applyPrescription?(block: B, current: PrescriptionOf<B & { items: unknown[] }>, patch: Record<string, unknown>): Record<string, unknown>;
   /** Readiness beyond structural validity (non-empty, at least one round). Drafts may fail these; publish may not. */
   publishProblems(block: B, lib: Library): string[];
   /** How the block plays. The player knows segments, never kinds. */
@@ -95,6 +101,8 @@ export type KindSpec<K extends string, F extends z.ZodRawShape, P extends z.ZodR
   summarize(block: B, lib: Library): string[];
   /** Facet for the derived index: sets -> its mode, others -> null. */
   variant(block: B): string | null;
+  /** Labels beside the kind wherever a block is shown (block card pills, help page): sets -> mode and superset / giant set. Default none. */
+  facets?(block: B): string[];
 };
 
 export type KindModule<K extends string = string, F extends z.ZodRawShape = z.ZodRawShape, P extends z.ZodRawShape = z.ZodRawShape> =
@@ -127,6 +135,8 @@ export function defineKind<K extends string, F extends z.ZodRawShape, P extends 
   return {
     ...rest,
     applyPatch: spec.applyPatch ?? ((b, p) => ({ ...b, ...p })),
+    applyPrescription: spec.applyPrescription ?? ((_b, current, patch) => ({ ...current, ...patch })),
+    facets: spec.facets ?? (() => []),
     schema: schema as unknown as KindModule<K, F, P>["schema"],
     patchSchema: patchSchema as unknown as KindModule<K, F, P>["patchSchema"],
     prescriptionSchema: prescriptionSchema as unknown as KindModule<K, F, P>["prescriptionSchema"],

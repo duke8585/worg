@@ -14,7 +14,7 @@ import { z } from "zod";
 import { type ExerciseId, ExerciseIdSchema, type Library } from "../exercise";
 import { type Block, BlockKindSchema, BlockSchema, blockPublishProblems } from "../kinds/registry";
 
-export const CURRENT_SCHEMA_VERSION = 1 as const;
+export const CURRENT_SCHEMA_VERSION = 2 as const;
 
 const meta = {
   name: z.string().trim().min(1).max(80),

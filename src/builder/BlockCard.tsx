@@ -5,7 +5,7 @@
  */
 import { type CSSProperties, useState } from "react";
 import { exerciseLabel, type Library } from "../../shared/exercise";
-import { type Block, kindLabel, PALETTE } from "../../shared/kinds/registry";
+import { type Block, blockFacets, kindLabel, PALETTE } from "../../shared/kinds/registry";
 import type { EditOp } from "../../shared/workout/ops";
 import type { DragState } from "./drag";
 import { TextField } from "./fields";
@@ -93,7 +93,14 @@ export function BlockCard({
           {index + 1}
         </span>
         <div className="title-wrap">
-          <span className="kind mini">{kindLabel(block.kind)}</span>
+          <span className="pills">
+            <span className="kind mini">{kindLabel(block.kind)}</span>
+            {blockFacets(block).map((p) => (
+              <span key={p} className="pill-outline">
+                {p}
+              </span>
+            ))}
+          </span>
           <TextField label={`Block ${index + 1} title`} hideLabel value={block.title ?? ""} placeholder="Title, e.g. warmup" maxLength={60} className="title-input" onCommit={(title) => dispatch([{ op: "updateBlock", blockId: block.id, patch: { title } }])} />
         </div>
         <button type="button" className={`ghost icon more${menu ? " on" : ""}`} aria-expanded={menu} aria-label={`Block ${index + 1} options`} onClick={() => setMenu(!menu)}>

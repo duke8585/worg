@@ -5,6 +5,8 @@ import { countdownCues, type Program, type Segment } from "../../shared/runner/p
 import { emptyDoc, type WorkoutDoc } from "../../shared/workout/doc";
 import { applyOps, buildDoc, type EditOp } from "../../shared/workout/ops";
 import { UPPER_A } from "../../shared/workout/examples";
+import { estimateSeconds } from "../../shared/workout/derive";
+import { summarizeBlock } from "../../shared/kinds/registry";
 import { bid, LIB } from "./fixtures";
 
 const one = (block: object, ...more: unknown[]): WorkoutDoc => {
@@ -87,12 +89,90 @@ describe("compile per kind", () => {
     expect(s[1]!.cues).toContainEqual({ at: 15, sound: "halfway" });
     expect(s[2]).toMatchObject({ role: "rest", clock: { type: "countdown", seconds: 60 }, start: "tap", end: "clock" });
   });
-  it("sets: pyramid uses target r in set r, drop shows the chain", () => {
+  it("sets: pyramid plays one set per step with the chain on the line, drop with no rest is one tap segment", () => {
     const p = segs(one({ preset: "pyramid", restSeconds: 0 }, { op: "addItems", blockId: "b1", exercises: ["push-up"] }));
-    expect(p.map((x) => x.lines[0]!.target)).toEqual([{ reps: 12 }, { reps: 10 }, { reps: 8 }]);
-    const d = segs(one({ preset: "drop", restSeconds: 0, items: ["db-skull-crusher"] }));
-    expect(d[0]!.lines[0]!.drops).toEqual([{ reps: 12 }, { reps: 10 }, { reps: 8 }]);
-    expect(d[0]).toMatchObject({ clock: { type: "none" }, end: "tap" });
+    expect(p.map((x) => x.lines[0]!.target)).toEqual([{ reps: 4 }, { reps: 8 }, { reps: 12 }, { reps: 8 }, { reps: 4 }]);
+    expect(p[3]).toMatchObject({ heading: "Set 4/5", lines: [{ chain: { at: 3 } }] });
+    const d = segs(one({ preset: "drop", items: ["db-skull-crusher"] }));
+    expect(d).toHaveLength(1);
+    expect(d[0]!.lines[0]!.drops).toEqual([{ reps: 12 }, { reps: 8 }, { reps: 4 }]);
+    expect(d[0]).toMatchObject({ heading: "Drop set", clock: { type: "none" }, end: "tap" });
+  });
+  const shape = (s: Segment[]) => s.map((x) => (x.role === "rest" ? `rest:${x.clock.type === "countdown" ? x.clock.seconds : ""}:${"start" in x ? x.start : ""}` : `${x.heading}=${x.lines[0]!.exercise}`));
+  it("sets: pyramid with rounds rests between sets and between rounds", () => {
+    const s = segs(one({ kind: "sets", mode: "pyramid", rounds: 2, restSeconds: 20, roundRestSeconds: 60, items: [{ exercise: "push-up", ladder: { top: { reps: 3 }, step: 2 } }] }));
+    expect(shape(s)).toEqual([
+      "Round 1/2 · Set 1/3=push-up",
+      "rest:20:tap",
+      "Round 1/2 · Set 2/3=push-up",
+      "rest:20:tap",
+      "Round 1/2 · Set 3/3=push-up",
+      "rest:60:tap",
+      "Round 2/2 · Set 1/3=push-up",
+      "rest:20:tap",
+      "Round 2/2 · Set 2/3=push-up",
+      "rest:20:tap",
+      "Round 2/2 · Set 3/3=push-up",
+    ]);
+    expect(s[6]!.heading).toBe("Round 2/2 · Set 1/3");
+    expect(s[5]!.heading).toBe("Rest between rounds");
+  });
+  it("sets: multi-item pyramid does step k of each item in turn, then the rest; a shorter chain drops out at the end", () => {
+    const s = segs(
+      one({
+        kind: "sets",
+        mode: "pyramid",
+        restSeconds: 30,
+        items: [
+          { exercise: "push-up", ladder: { top: { reps: 5 }, step: 2 } },
+          { exercise: "pull-up", ladder: { top: { reps: 3 }, step: 2 } },
+        ],
+      }),
+    );
+    expect(shape(s)).toEqual([
+      "Set 1/5 · A=push-up",
+      "Set 1/5 · B=pull-up",
+      "rest:30:tap",
+      "Set 2/5 · A=push-up",
+      "Set 2/5 · B=pull-up",
+      "rest:30:tap",
+      "Set 3/5 · A=push-up",
+      "Set 3/5 · B=pull-up",
+      "rest:30:tap",
+      "Set 4/5 · A=push-up",
+      "rest:30:tap",
+      "Set 5/5 · A=push-up",
+    ]);
+  });
+  it("sets: drop with rest between drops plays each drop, the rests start by themselves; rounds rest between", () => {
+    const doc = one({ kind: "sets", mode: "drop", restSeconds: 10, rounds: 2, roundRestSeconds: 45, items: [{ exercise: "side-plank", ladder: { top: { seconds: 30 }, step: 10 } }] });
+    const s = segs(doc);
+    expect(shape(s)).toEqual([
+      "Round 1/2 · Top=side-plank",
+      "rest:10:auto",
+      "Round 1/2 · Drop 1/2=side-plank",
+      "rest:10:auto",
+      "Round 1/2 · Drop 2/2=side-plank",
+      "rest:45:tap",
+      "Round 2/2 · Top=side-plank",
+      "rest:10:auto",
+      "Round 2/2 · Drop 1/2=side-plank",
+      "rest:10:auto",
+      "Round 2/2 · Drop 2/2=side-plank",
+    ]);
+    expect(s[2]).toMatchObject({ clock: { type: "countdown", seconds: 20 }, lines: [{ chain: { at: 1 } }] });
+    // 2 x (30 + 10 + 20 + 10 + 10) + 45
+    expect(estimateSeconds(doc, LIB)).toBe(205);
+  });
+  it("sets: drop without rest between drops counts its timed chain in the estimate", () => {
+    const doc = one({ kind: "sets", mode: "drop", rounds: 2, roundRestSeconds: 30, items: [{ exercise: "side-plank", ladder: { top: { seconds: 30 }, step: 10 } }] });
+    expect(estimateSeconds(doc, LIB)).toBe(2 * 60 + 30);
+  });
+  it("sets: summaries name the mode, rests and rounds; items show the chain and ladder", () => {
+    const doc = one({ kind: "sets", mode: "pyramid", rounds: 2, items: [{ exercise: "push-up", ladder: { top: { reps: 3 }, step: 2 } }] });
+    expect(summarizeBlock(doc.blocks[0]!, LIB)).toEqual(["pyramid, rest 30s between sets, 2 rounds, 90s between rounds", "Push-up 1 / 3 / 1 (top 3, step 2)"]);
+    const drop = one({ preset: "drop", items: ["push-up", "pull-up"] });
+    expect(summarizeBlock(drop.blocks[0]!, LIB)[0]).toBe("superset, drop set, no rest between drops");
   });
   it("an empty block compiles to nothing and is skipped in the program", () => {
     const doc = one({ kind: "timed" }, { op: "addBlock", block: { kind: "amrap", items: ["push-up"] } });

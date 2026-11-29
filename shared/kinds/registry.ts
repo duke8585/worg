@@ -40,11 +40,13 @@ type AnyKindModule = Pick<KindModule, "label" | "docs" | "palette" | "schema" | 
   create(input: CreateInput): Block;
   newItem(block: Block, exercise: ExerciseId, lib: Library): Record<string, unknown>;
   applyPatch(block: Block, patch: Record<string, unknown>): Block;
+  applyPrescription(block: Block, current: Record<string, unknown>, patch: Record<string, unknown>): Record<string, unknown>;
   publishProblems(block: Block, lib: Library): string[];
   compile(block: Block, lib: Library): Segment[];
   estimateSeconds(block: Block, lib: Library): number | null;
   summarize(block: Block, lib: Library): string[];
   variant(block: Block): string | null;
+  facets(block: Block): string[];
 };
 const mod = (kind: BlockKind): AnyKindModule => KINDS[kind] as unknown as AnyKindModule;
 
@@ -53,6 +55,8 @@ export const estimateBlockSeconds = (b: Block, lib: Library): number | null => m
 export const summarizeBlock = (b: Block, lib: Library): string[] => mod(b.kind).summarize(b, lib);
 export const blockPublishProblems = (b: Block, lib: Library): string[] => mod(b.kind).publishProblems(b, lib);
 export const blockVariant = (b: Block): string | null => mod(b.kind).variant(b);
+/** Labels shown beside the kind (sets: mode, superset / giant set). */
+export const blockFacets = (b: Block): string[] => mod(b.kind).facets(b);
 
 const issues = (e: z.ZodError): string => e.issues.map((i) => (i.path.length ? `${i.path.join(".")}: ${i.message}` : i.message)).join("; ");
 
@@ -63,12 +67,23 @@ export const patchBlock = (b: Block, patch: unknown): Block => {
   if (!parsed.success) throw new EditRejected(`${b.id} (${b.kind}): ${issues(parsed.error)}`);
   return m.applyPatch(b, parsed.data as Record<string, unknown>);
 };
-/** For ops.ts only. Merge over the item's current prescription, parse with the kind's prescriptionSchema, set it on the item. */
+/**
+ * For ops.ts only. Merge over the item's current prescription (the kind's applyPrescription, a shallow merge unless the
+ * kind generates fields), parse with the kind's prescriptionSchema, set it on the item.
+ */
 export const setItemPrescription = (b: Block, itemId: Item["id"], prescription: unknown): Block => {
   const at = b.items.findIndex((i) => i.id === itemId);
   if (at < 0) throw new EditRejected(`item ${itemId} is not in block ${b.id}`);
   const { id, exercise, ...current } = b.items[at]!;
-  const parsed = mod(b.kind).prescriptionSchema.safeParse({ ...current, ...(prescription as object) });
+  const m = mod(b.kind);
+  let merged: Record<string, unknown>;
+  try {
+    merged = m.applyPrescription(b, current, prescription as Record<string, unknown>);
+  } catch (e) {
+    if (e instanceof EditRejected) throw new EditRejected(`item ${itemId} (${b.kind}): ${e.message}`);
+    throw e;
+  }
+  const parsed = m.prescriptionSchema.safeParse(merged);
   if (!parsed.success) throw new EditRejected(`item ${itemId} (${b.kind}): ${issues(parsed.error)}`);
   const items = b.items.map((i, n) => (n === at ? { id, exercise, ...(parsed.data as object) } : i));
   return { ...b, items } as Block;
