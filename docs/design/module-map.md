@@ -6,6 +6,8 @@ Files marked `*` are sketched in this package; the rest are named for completene
 shared/                         domain logic, imported by Worker and SPA; no I/O
   exercise.ts *                 Exercise schema, MuscleGroup/Equipment lists, Library (Map by id)
   target.ts *                   Target {reps}|{seconds} (+kg), per-side rule for leftRight
+  ladder.ts                     pyramid/drop chain from {top, step}: the one function the sets kind and builder share
+  glossary.ts                   every term explanation (builder info popovers, sets kind docs)
   session.ts *                  SessionInput (client-minted uuid), Session
   fillers.ts *                  searchExercises, randomPick (EB routine.ts port), fillOp -> addItems op
   kinds/                        one file per block kind; nothing outside imports these except registry
@@ -15,7 +17,7 @@ shared/                         domain logic, imported by Worker and SPA; no I/O
     timed.ts *                  work/rest x rounds, items cycle; tabata/circuit presets
     emom.ts *                   minute m -> item m mod n
     amrap.ts *                  one countdown, all items, tap round counter
-    sets.ts *                   sets x targets, superset group, mode straight|pyramid|drop + mode reshaping
+    sets.ts *                   sets x targets, superset group, mode straight|pyramid|drop, ladder + rounds, mode reshaping
   workout/
     doc.ts *                    WorkoutDoc (stored) + WorkoutDocInput (authoring); checkPublishable -> PublishableDoc
     upcast.ts *                 readDoc(json): the only way stored JSON becomes a WorkoutDoc; step chain

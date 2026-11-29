@@ -82,6 +82,12 @@ export type KindSpec<K extends string, F extends z.ZodRawShape, P extends z.ZodR
   newItem(block: B, exercise: ExerciseId, lib: Library): PrescriptionOf<B & { items: unknown[] }>;
   /** Override only when one field reshapes others (sets: mode switch rewrites item targets). Default: shallow merge. */
   applyPatch?(block: B, patch: PatchOf<B>): B;
+  /**
+   * setPrescription's merge, before the strict parse. Override only when one prescription field generates others
+   * (sets: a `ladder` calculates `targets`). `patch` is unvalidated. Default: shallow merge over `current`.
+   * May throw EditRejected for an edit that can't be applied.
+   */
+  applyPrescription?(block: B, current: PrescriptionOf<B & { items: unknown[] }>, patch: Record<string, unknown>): Record<string, unknown>;
   /** Readiness beyond structural validity (non-empty, at least one round). Drafts may fail these; publish may not. */
   publishProblems(block: B, lib: Library): string[];
   /** How the block plays. The player knows segments, never kinds. */
@@ -127,6 +133,7 @@ export function defineKind<K extends string, F extends z.ZodRawShape, P extends 
   return {
     ...rest,
     applyPatch: spec.applyPatch ?? ((b, p) => ({ ...b, ...p })),
+    applyPrescription: spec.applyPrescription ?? ((_b, current, patch) => ({ ...current, ...patch })),
     schema: schema as unknown as KindModule<K, F, P>["schema"],
     patchSchema: patchSchema as unknown as KindModule<K, F, P>["patchSchema"],
     prescriptionSchema: prescriptionSchema as unknown as KindModule<K, F, P>["prescriptionSchema"],

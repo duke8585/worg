@@ -14,15 +14,34 @@
  *   reports "newer, reload" instead of "invalid".
  * - Stored revisions are never rewritten. Drafts are rewritten at the current version on their next save.
  *
- * Example of a future step (not real): v1 -> v2 adds `tempo` to sets items.
- *   2: (doc) => mapBlocks(doc, "sets", (b) => ({ ...b, items: b.items.map((i) => ({ ...i, tempo: null })) }))
+ * Steps so far: 2 = the sets ladder model (setsV1toV2 below). A step sets `schemaVersion` itself.
  */
 import { CURRENT_SCHEMA_VERSION, type WorkoutDoc, WorkoutDocSchema } from "./doc";
 
 type Json = Record<string, unknown>;
 
 /** Step to version N, keyed by N. Contiguous from 2 to CURRENT_SCHEMA_VERSION (asserted by a unit test). */
-export const STEPS: Readonly<Record<number, (doc: Json) => Json>> = {};
+export const STEPS: Readonly<Record<number, (doc: Json) => Json>> = {
+  2: (doc) => ({ ...mapBlocks(doc, "sets", setsV1toV2), schemaVersion: 2 }),
+};
+
+/** v1 `sets` as stored (frozen here, never the current type). restSeconds was the rest after each round of the group. */
+type SetsV1 = Json & { mode: "straight" | "pyramid" | "drop"; restSeconds: number; items: (Json & { sets: number; targets: Json[] })[] };
+
+/**
+ * v1 -> v2: the ladder model (rationale.md item 55). Blocks gain `rounds` and `roundRestSeconds` (v2 default 90s).
+ *   straight  unchanged.
+ *   pyramid   targets per set kept as the chain, no ladder, rounds 1; restSeconds keeps its meaning (between sets).
+ *   drop      each old set becomes a round: rounds = the largest old `sets`, the old rest becomes the rest between
+ *             rounds, no rest between drops, every item one set. Items with fewer old sets now run every round
+ *             (v2 rounds are block-level).
+ */
+function setsV1toV2(json: Json): Json {
+  const b = json as SetsV1;
+  if (b.mode !== "drop") return { ...b, rounds: 1, roundRestSeconds: 90 };
+  const rounds = Math.max(1, ...b.items.map((i) => i.sets));
+  return { ...b, restSeconds: 0, rounds, roundRestSeconds: b.restSeconds, items: b.items.map((i) => ({ ...i, sets: 1 })) };
+}
 
 export class StoredDocError extends Error {
   constructor(

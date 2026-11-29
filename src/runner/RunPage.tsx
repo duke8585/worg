@@ -8,7 +8,7 @@ import { exerciseLabel, type Library } from "../../shared/exercise";
 import { compileProgram } from "../../shared/runner/compile";
 import { type PlayerEvent, type PlayerState, start, step, view } from "../../shared/runner/player";
 import type { Line, Program, Segment } from "../../shared/runner/program";
-import { formatTarget } from "../../shared/target";
+import { formatTarget, isTimed } from "../../shared/target";
 import { api } from "../lib/api";
 import { clock } from "../lib/format";
 import { Link, navigate } from "../lib/router";
@@ -105,7 +105,7 @@ function Runner({ workout, lib }: { workout: PublishedWorkout; lib: Library }) {
       </div>
       <progress max={program.segments.length} value={player.index} aria-label="Workout progress" />
 
-      <h2 className="run-heading">{seg.role === "rest" ? "Rest" : seg.heading}</h2>
+      <h2 className="run-heading">{seg.heading}</h2>
       <div className="run-clock" aria-live="off">
         <BigClock seg={seg} seconds={v.seconds} waiting={v.waitingForTap} />
       </div>
@@ -211,6 +211,16 @@ function RunLine({ line, lib, seg, seconds }: { line: Line; lib: Library; seg: S
         <span className="run-target">{line.drops.map(formatTarget).join(" → ")}</span>
       ) : (
         line.target && seg.clock.type !== "none" && <span className="run-target">{formatTarget(line.target)}</span>
+      )}
+      {line.chain && (
+        <span className="run-chain" role="img" aria-label={`Step ${line.chain.at + 1} of ${line.chain.targets.length}`}>
+          {line.chain.targets.map((t, k) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a step is its position in the chain
+            <span key={k} className={k === line.chain!.at ? "on" : k < line.chain!.at ? "done" : undefined}>
+              {isTimed(t) ? t.seconds : t.reps}
+            </span>
+          ))}
+        </span>
       )}
     </li>
   );

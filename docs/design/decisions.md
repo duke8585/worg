@@ -31,6 +31,7 @@ Block kinds (backend):
 - `amrap`: as many rounds as possible in N minutes over a list of items. Sounds: one halfway beep, then 3-2-1 and end. Per-minute ticks may become an optional block field later.
 - `sets`: sets x targets, items cycle A/AB/ABC (supersets), rest timer between sets.
   - `mode`: straight | drop | pyramid (a feature toggle on `sets`). Drop/pyramid are per-set target lists.
+  - Ladder model (owner, 2026-11-29, schema v2): Rounds > Sets > Reps. Straight is sets x target with a rest between sets. Pyramid and drop are a chain calculated from a top value and a step (drop: top, top-step, ... while > 0; pyramid: the same mirrored, top in the middle); each pyramid step is one set, a whole drop chain is one set. `rounds` repeats the whole chain, with a rest between rounds. kg is never calculated. Details: rationale.md item 55.
   - Frontend MAY present drop sets and pyramids as their own block types in the builder palette, but they map to `sets` + mode in the backend.
 - Owner priority: model this modularly and future-adaptable; prefer more care now over migration pain later.
 
@@ -41,7 +42,7 @@ Worked example (EB preset "Upper A" rebuilt):
 Upper A
   1 warmup    timed   45s work / 15s rest x 1 round   wall-angels -> db-halo -> dead-hang
   2 strength  sets    AB superset, 4 x 8, rest 90s    db-floor-press 16kg + trx-face-pull
-  3 drop      sets    mode=drop, rest 60s             db-skull-crusher 12@10 -> 10@8 -> 8@6
+  3 drop      sets    mode=drop, 3 rounds, rest 60s   db-skull-crusher 12@10 -> 10@8 -> 8@6
   4 finisher  emom    8 min, alternating              odd: pull-up x5 / even: push-up x12
 ```
 

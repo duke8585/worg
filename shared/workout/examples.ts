@@ -21,12 +21,13 @@ export const UPPER_A = {
         { exercise: "trx-face-pull", sets: 4, targets: [{ reps: 8 }] },
       ],
     },
-    // 3 sets, each a 12@10 -> 10@8 -> 8@6 chain, rest 60s
+    // 3 rounds of one 12@10 -> 10@8 -> 8@6 drop set (hand-set chain, no rest between drops), 60s between rounds
     {
       preset: "drop",
       title: "drop",
-      restSeconds: 60,
-      items: [{ exercise: "db-skull-crusher", sets: 3, targets: [{ reps: 12, kg: 10 }, { reps: 10, kg: 8 }, { reps: 8, kg: 6 }] }],
+      rounds: 3,
+      roundRestSeconds: 60,
+      items: [{ exercise: "db-skull-crusher", targets: [{ reps: 12, kg: 10 }, { reps: 10, kg: 8 }, { reps: 8, kg: 6 }] }],
     },
     // 8 one-minute segments alternating
     {

@@ -5,6 +5,7 @@ import { docToMarkdown, estimateSeconds, indexRows } from "../../shared/workout/
 import { UPPER_A } from "../../shared/workout/examples";
 import { applyOps, buildDoc, type EditOp } from "../../shared/workout/ops";
 import { mapBlocks, NewerDocError, readDoc, STEPS, StoredDocError, upcast } from "../../shared/workout/upcast";
+import { compileProgram } from "../../shared/runner/compile";
 import { exercise, LIB } from "./fixtures";
 
 const upperA = (): WorkoutDoc => {
@@ -92,6 +93,52 @@ describe("readDoc / upcast", () => {
   it("has a contiguous step chain from 2 to the current version", () => {
     const keys = Object.keys(STEPS).map(Number).sort((a, b) => a - b);
     expect(keys).toEqual(Array.from({ length: CURRENT_SCHEMA_VERSION - 1 }, (_, n) => n + 2));
+  });
+  it("v1 -> v2: straight unchanged, pyramid keeps its chain, a drop's sets become rounds and its rest the round rest", () => {
+    const v1 = {
+      schemaVersion: 1,
+      name: "old",
+      blocks: [
+        { id: "b1", kind: "sets", mode: "straight", restSeconds: 90, items: [{ id: "i1", exercise: "db-floor-press", sets: 4, targets: [{ reps: 8, kg: 16 }] }] },
+        { id: "b2", kind: "sets", mode: "pyramid", restSeconds: 45, items: [{ id: "i2", exercise: "push-up", sets: 3, targets: [{ reps: 12 }, { reps: 10 }, { reps: 8 }] }] },
+        {
+          id: "b3",
+          kind: "sets",
+          mode: "drop",
+          restSeconds: 60,
+          items: [
+            { id: "i3", exercise: "db-skull-crusher", sets: 3, targets: [{ reps: 12, kg: 10 }, { reps: 10, kg: 8 }, { reps: 8, kg: 6 }] },
+            { id: "i4", exercise: "pull-up", sets: 2, targets: [{ reps: 5 }, { reps: 3 }] },
+          ],
+        },
+        { id: "b4", kind: "emom", minutes: 8, intervalSeconds: 60, items: [{ id: "i5", exercise: "pull-up", target: { reps: 5 } }] },
+      ],
+    };
+    const doc = readDoc(v1);
+    expect(doc.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
+    expect(doc.blocks[0]).toEqual({ ...v1.blocks[0], rounds: 1, roundRestSeconds: 90 });
+    expect(doc.blocks[1]).toEqual({ ...v1.blocks[1], rounds: 1, roundRestSeconds: 90 });
+    expect(doc.blocks[2]).toEqual({
+      id: "b3",
+      kind: "sets",
+      mode: "drop",
+      restSeconds: 0,
+      rounds: 3,
+      roundRestSeconds: 60,
+      items: [
+        { id: "i3", exercise: "db-skull-crusher", sets: 1, targets: [{ reps: 12, kg: 10 }, { reps: 10, kg: 8 }, { reps: 8, kg: 6 }] },
+        { id: "i4", exercise: "pull-up", sets: 1, targets: [{ reps: 5 }, { reps: 3 }] },
+      ],
+    });
+    expect(doc.blocks[3]).toEqual(v1.blocks[3]);
+    // The old drop block played 3 tap segments with 2 rests of 60s; the upcast one plays the same for the first item.
+    const prog = compileProgram(doc, LIB);
+    expect(prog.segments.filter((x) => x.blockId === "b3" && x.lines[0]?.exercise === "db-skull-crusher")).toHaveLength(3);
+    expect(prog.segments.filter((x) => x.blockId === "b3" && x.role === "rest").map((x) => (x.clock.type === "countdown" ? x.clock.seconds : 0))).toEqual([60, 60]);
+  });
+  it("v1 -> v2 of a drop block without items keeps it valid", () => {
+    const doc = readDoc({ schemaVersion: 1, name: "x", blocks: [{ id: "b1", kind: "sets", mode: "drop", restSeconds: 30, items: [] }] });
+    expect(doc.blocks[0]).toMatchObject({ rounds: 1, roundRestSeconds: 30, restSeconds: 0 });
   });
   it("mapBlocks touches only blocks of the given kind", () => {
     const doc = { blocks: [{ kind: "sets", a: 1 }, { kind: "emom" }] };

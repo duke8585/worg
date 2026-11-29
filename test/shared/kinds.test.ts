@@ -100,12 +100,13 @@ describe("kind defaults", () => {
       items: [{ id: "i1", exercise: "push-up", target: { reps: 10 } }],
     });
   });
-  it("sets presets pick the mode and starting targets", () => {
-    expect(setsBlock("straight")).toMatchObject({ mode: "straight", restSeconds: 90, items: [{ sets: 3, targets: [{ reps: 10 }] }] });
+  it("sets presets pick the mode, its rests and a starting ladder", () => {
+    expect(setsBlock("straight")).toMatchObject({ mode: "straight", restSeconds: 90, rounds: 1, roundRestSeconds: 90, items: [{ sets: 3, targets: [{ reps: 10 }] }] });
+    expect(setsBlock("straight").items[0]).not.toHaveProperty("ladder");
     expect(setsBlock("superset")).toMatchObject({ mode: "straight" });
-    expect(setsBlock("drop").mode).toBe("drop");
-    expect(setsBlock("drop").items[0]!.targets).toHaveLength(3);
-    expect(setsBlock("pyramid")).toMatchObject({ mode: "pyramid", items: [{ sets: 3, targets: [{ reps: 12 }, { reps: 10 }, { reps: 8 }] }] });
+    expect(setsBlock("pyramid")).toMatchObject({ mode: "pyramid", restSeconds: 30, rounds: 1, items: [{ sets: 5, ladder: { top: { reps: 12 }, step: 4 } }] });
+    expect(setsBlock("pyramid").items[0]!.targets).toEqual([{ reps: 4 }, { reps: 8 }, { reps: 12 }, { reps: 8 }, { reps: 4 }]);
+    expect(setsBlock("drop")).toMatchObject({ mode: "drop", restSeconds: 0, rounds: 1, roundRestSeconds: 90, items: [{ sets: 1, targets: [{ reps: 12 }, { reps: 8 }, { reps: 4 }] }] });
   });
   it("a new sets item copies the last item's prescription so a superset partner matches", () => {
     const b = asSets(setItemPrescription(setsBlock("straight"), iid("i1"), { sets: 4, targets: [{ reps: 8, kg: 16 }] }));
@@ -114,44 +115,81 @@ describe("kind defaults", () => {
 });
 
 describe("sets mode rules", () => {
-  it("refine names the item that breaks its mode's target count", () => {
+  it("refine names the item that breaks its mode's shape", () => {
     const b = setsBlock("pyramid");
     const broken = { ...b, items: [{ ...b.items[0]!, targets: [{ reps: 5 }] }] };
     const r = BlockSchema.safeParse(broken);
     expect(r.success).toBe(false);
-    expect(JSON.stringify(r.error?.issues)).toContain("item i1: pyramid needs one target per set (3 sets, 1 targets)");
+    expect(JSON.stringify(r.error?.issues)).toContain("item i1: pyramid needs one target per set (5 sets, 1 targets, ladder)");
     expect(BlockSchema.safeParse({ ...b, mode: "straight" }).success).toBe(false);
+    const drop = setsBlock("drop");
+    expect(BlockSchema.safeParse({ ...drop, items: [{ ...drop.items[0]!, sets: 3 }] }).success).toBe(false);
   });
-  it("straight -> pyramid repeats the target per set", () => {
+  it("straight has no rounds", () => {
+    const r = BlockSchema.safeParse(patchBlock(setsBlock("straight"), { rounds: 2 }));
+    expect(JSON.stringify(r.error?.issues)).toContain("straight sets have no rounds");
+    expect(patchBlock(setsBlock("pyramid"), { rounds: 2 })).toMatchObject({ rounds: 2 });
+  });
+  it("straight -> pyramid derives a ladder from the target with step 2, kg copied", () => {
     const b = asSets(setItemPrescription(setsBlock("straight"), iid("i1"), { sets: 4, targets: [{ reps: 8, kg: 16 }] }));
     const p = patchBlock(b, { mode: "pyramid" }) as SetsBlock;
-    expect(p.items[0]!.targets).toEqual(Array(4).fill({ reps: 8, kg: 16 }));
+    expect(p).toMatchObject({ restSeconds: 30, rounds: 1 });
+    expect(p.items[0]).toMatchObject({ sets: 7, ladder: { top: { reps: 8, kg: 16 }, step: 2 } });
+    expect(p.items[0]!.targets.map((t) => ("reps" in t ? t.reps : 0))).toEqual([2, 4, 6, 8, 6, 4, 2]);
+    expect(p.items[0]!.targets.every((t) => t.kg === 16)).toBe(true);
     expect(BlockSchema.safeParse(p).success).toBe(true);
   });
-  it("pyramid -> straight keeps the first target", () => {
+  it("seconds targets get a 10s step; a chain too long for the cap gets a wider step", () => {
+    const timed = asSets(setItemPrescription(setsBlock("straight"), iid("i1"), { targets: [{ seconds: 30 }] }));
+    expect((patchBlock(timed, { mode: "drop" }) as SetsBlock).items[0]!.targets).toEqual([{ seconds: 30 }, { seconds: 20 }, { seconds: 10 }]);
+    const long = asSets(setItemPrescription(setsBlock("straight"), iid("i1"), { targets: [{ reps: 50 }] }));
+    const p = patchBlock(long, { mode: "pyramid" }) as SetsBlock;
+    expect(p.items[0]!.ladder).toEqual({ top: { reps: 50 }, step: 3 });
+    expect(BlockSchema.safeParse(p).success).toBe(true);
+  });
+  it("pyramid -> straight keeps the top target, 3 sets", () => {
     const p = patchBlock(setsBlock("pyramid"), { mode: "straight" }) as SetsBlock;
-    expect(p.items[0]!.targets).toEqual([{ reps: 12 }]);
+    expect(p).toMatchObject({ restSeconds: 90, rounds: 1, items: [{ sets: 3, targets: [{ reps: 12 }] }] });
+    expect(p.items[0]).not.toHaveProperty("ladder");
   });
-  it("straight -> drop invents a lighter second step", () => {
-    const b = asSets(setItemPrescription(setsBlock("straight"), iid("i1"), { targets: [{ reps: 10, kg: 20 }] }));
-    const d = patchBlock(b, { mode: "drop" }) as SetsBlock;
-    expect(d.items[0]!.targets).toEqual([
-      { reps: 10, kg: 20 },
-      { reps: 8, kg: 16 },
-    ]);
+  it("pyramid <-> drop keeps the ladder and the rounds", () => {
+    const p = patchBlock(setsBlock("pyramid"), { rounds: 2, roundRestSeconds: 60 }) as SetsBlock;
+    const d = patchBlock(p, { mode: "drop" }) as SetsBlock;
+    expect(d).toMatchObject({ restSeconds: 0, rounds: 2, roundRestSeconds: 60, items: [{ sets: 1, ladder: { top: { reps: 12 }, step: 4 }, targets: [{ reps: 12 }, { reps: 8 }, { reps: 4 }] }] });
+    expect((patchBlock(d, { mode: "pyramid" }) as SetsBlock).items[0]!.targets).toHaveLength(5);
   });
-  it("drop -> straight keeps the first target; pyramid -> drop keeps a chain of >= 2", () => {
-    expect((patchBlock(setsBlock("drop"), { mode: "straight" }) as SetsBlock).items[0]!.targets).toEqual([{ reps: 12 }]);
-    expect((patchBlock(setsBlock("pyramid"), { mode: "drop" }) as SetsBlock).items[0]!.targets).toHaveLength(3);
-  });
-  it("drop -> pyramid gives one target per set", () => {
-    const b = asSets(setItemPrescription(setsBlock("drop"), iid("i1"), { sets: 4 }));
-    const p = patchBlock(b, { mode: "pyramid" }) as SetsBlock;
-    expect(p.items[0]!.targets).toHaveLength(4);
-    expect(BlockSchema.safeParse(p).success).toBe(true);
+  it("a v1 pyramid without a ladder switches to drop from its largest target", () => {
+    const b = { ...setsBlock("pyramid"), items: [{ id: iid("i1"), exercise: xid("push-up"), sets: 3, targets: [{ reps: 8 }, { reps: 10 }, { reps: 12 }] }] } as SetsBlock;
+    expect((patchBlock(b, { mode: "drop" }) as SetsBlock).items[0]).toMatchObject({ ladder: { top: { reps: 12 }, step: 2 }, targets: [{ reps: 12 }, { reps: 10 }, { reps: 8 }, { reps: 6 }, { reps: 4 }, { reps: 2 }] });
   });
   it("a patch that keeps the mode does not reshape", () => {
     const b = setsBlock("drop");
     expect(patchBlock(b, { mode: "drop", restSeconds: 30 })).toEqual({ ...b, restSeconds: 30 });
+  });
+  it("changing rounds recalculates chains that have a ladder, keeping kg by index", () => {
+    const b = asSets(setItemPrescription(setsBlock("drop"), iid("i1"), { targets: [{ reps: 12, kg: 20 }, { reps: 9 }, { reps: 4, kg: 10 }], ladder: { top: { reps: 12, kg: 20 }, step: 4 } }));
+    expect(b.items[0]!.targets[1]).toEqual({ reps: 9 }); // ladder + targets together: stored as given
+    const r = patchBlock(b, { rounds: 2 }) as SetsBlock;
+    expect(r.items[0]!.targets).toEqual([{ reps: 12, kg: 20 }, { reps: 8, kg: 20 }, { reps: 4, kg: 10 }]);
+  });
+});
+
+describe("sets prescriptions with a ladder", () => {
+  it("a ladder alone calculates targets and the derived sets", () => {
+    const p = asSets(setItemPrescription(setsBlock("pyramid"), iid("i1"), { ladder: { top: { reps: 11 }, step: 2 } }));
+    expect(p.items[0]).toMatchObject({ sets: 11, ladder: { top: { reps: 11 }, step: 2 } });
+    const d = asSets(setItemPrescription(setsBlock("drop"), iid("i1"), { ladder: { top: { seconds: 60 }, step: 15 } }));
+    expect(d.items[0]).toMatchObject({ sets: 1, targets: [{ seconds: 60 }, { seconds: 45 }, { seconds: 30 }, { seconds: 15 }] });
+  });
+  it("hand-set targets drop the ladder; ladder null drops it too", () => {
+    const t = asSets(setItemPrescription(setsBlock("pyramid"), iid("i1"), { targets: [{ reps: 5 }, { reps: 6 }] }));
+    expect(t.items[0]).toEqual({ id: "i1", exercise: "push-up", sets: 2, targets: [{ reps: 5 }, { reps: 6 }] });
+    const n = asSets(setItemPrescription(setsBlock("drop"), iid("i1"), { ladder: null }));
+    expect(n.items[0]).toEqual({ id: "i1", exercise: "push-up", sets: 1, targets: [{ reps: 12 }, { reps: 8 }, { reps: 4 }] });
+  });
+  it("rejects a ladder that gives no drop, and any ladder on straight sets", () => {
+    expect(() => setItemPrescription(setsBlock("drop"), iid("i1"), { ladder: { top: { reps: 3 }, step: 5 } })).toThrow(/item i1 \(sets\): .*no drop/);
+    const s = setItemPrescription(setsBlock("straight"), iid("i1"), { ladder: { top: { reps: 3 }, step: 1 } });
+    expect(BlockSchema.safeParse(s).success).toBe(false);
   });
 });

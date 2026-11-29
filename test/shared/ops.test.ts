@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { type WorkoutDoc, emptyDoc } from "../../shared/workout/doc";
 import { type ApplyResult, applyOps, buildDoc, type EditOp, nextBlockId, nextItemId } from "../../shared/workout/ops";
 import { UPPER_A } from "../../shared/workout/examples";
+import { ladderChain } from "../../shared/ladder";
 import { LIB } from "./fixtures";
 
 const ok = (r: ApplyResult) => {
@@ -27,7 +28,9 @@ describe("buildDoc", () => {
     ]);
     expect(r.created).toEqual(["b1", "i1", "i2", "i3", "b2", "i4", "i5", "b3", "i6", "b4", "i7", "i8"]);
     expect(block(r.doc, "b2")).toMatchObject({ mode: "straight", restSeconds: 90, items: [{ id: "i4", sets: 4, targets: [{ reps: 8, kg: 16 }] }, { id: "i5" }] });
-    expect(block(r.doc, "b3")).toMatchObject({ mode: "drop", restSeconds: 60 });
+    expect(block(r.doc, "b3")).toMatchObject({ mode: "drop", restSeconds: 0, rounds: 3, roundRestSeconds: 60, items: [{ id: "i6", sets: 1 }] });
+    // Hand-set targets in authoring form drop the preset's default ladder.
+    expect(block(r.doc, "b3").items[0]).not.toHaveProperty("ladder");
     expect(block(r.doc, "b4")).toMatchObject({ minutes: 8, intervalSeconds: 60, items: [{ target: { reps: 5 } }, { target: { reps: 12 } }] });
   });
   it("rejects invalid meta and names the failing block", () => {
@@ -100,11 +103,33 @@ describe("applyOps", () => {
   it("updateBlock mode switch reshapes targets (straight -> pyramid -> drop -> straight)", () => {
     let d = upperA();
     d = ok(applyOps(d, ops({ op: "updateBlock", blockId: "b2", patch: { mode: "pyramid" } }), LIB)).doc;
-    expect(block(d, "b2").items[0]).toMatchObject({ sets: 4, targets: Array(4).fill({ reps: 8, kg: 16 }) });
+    // A ladder derived from the first target with step 2; kg copied from the top.
+    expect(block(d, "b2")).toMatchObject({ mode: "pyramid", restSeconds: 30, rounds: 1 });
+    expect(block(d, "b2").items[0]).toMatchObject({ sets: 7, ladder: { top: { reps: 8, kg: 16 }, step: 2 } });
+    expect((block(d, "b2").items[0] as { targets: { reps: number }[] }).targets.map((t) => t.reps)).toEqual([2, 4, 6, 8, 6, 4, 2]);
     d = ok(applyOps(d, ops({ op: "updateBlock", blockId: "b2", patch: { mode: "drop" } }), LIB)).doc;
-    expect((block(d, "b2").items[0] as { targets: unknown[] }).targets.length).toBeGreaterThanOrEqual(2);
+    expect(block(d, "b2")).toMatchObject({ mode: "drop", restSeconds: 0 });
+    expect(block(d, "b2").items[0]).toMatchObject({ sets: 1, targets: [{ reps: 8, kg: 16 }, { reps: 6, kg: 16 }, { reps: 4, kg: 16 }, { reps: 2, kg: 16 }] });
     d = ok(applyOps(d, ops({ op: "updateBlock", blockId: "b2", patch: { mode: "straight" } }), LIB)).doc;
-    expect(block(d, "b2").items[0]).toMatchObject({ targets: [{ reps: 8, kg: 16 }] });
+    expect(block(d, "b2")).toMatchObject({ mode: "straight", restSeconds: 90, rounds: 1 });
+    expect(block(d, "b2").items[0]).toEqual({ id: "i4", exercise: "db-floor-press", sets: 3, targets: [{ reps: 8, kg: 16 }] });
+  });
+  it("setPrescription with a ladder calculates the chain exactly like the shared ladder function (the MCP path)", () => {
+    let d = ok(applyOps(upperA(), ops({ op: "updateBlock", blockId: "b2", patch: { mode: "pyramid" } }), LIB)).doc;
+    d = ok(applyOps(d, ops({ op: "setPrescription", itemId: "i5", prescription: { ladder: { top: { reps: 11 }, step: 2 } } }), LIB)).doc;
+    const item = block(d, "b2").items[1] as { sets: number; targets: object[] };
+    expect(item).toMatchObject({ sets: 11, ladder: { top: { reps: 11 }, step: 2 } });
+    expect(item.targets).toEqual(ladderChain("pyramid", { top: { reps: 11 }, step: 2 }, []));
+    // Too long a chain is rejected with a reason, not clamped.
+    const r = applyOps(d, ops({ op: "setPrescription", itemId: "i5", prescription: { ladder: { top: { reps: 100 }, step: 1 } } }), LIB);
+    expect(r).toMatchObject({ ok: false, error: { opIndex: 0, message: expect.stringContaining("max 40") } });
+  });
+  it("addBlock in authoring form takes a ladder per item", () => {
+    const d = ok(
+      buildDoc({ name: "x", blocks: [{ kind: "sets", mode: "drop", rounds: 2, items: [{ exercise: "push-up", ladder: { top: { reps: 10, kg: 8 }, step: 3 } }] }] } as never, LIB),
+    ).doc;
+    expect(block(d, "b1")).toMatchObject({ mode: "drop", rounds: 2, restSeconds: 0, roundRestSeconds: 90 });
+    expect(block(d, "b1").items[0]).toMatchObject({ sets: 1, targets: [{ reps: 10, kg: 8 }, { reps: 7, kg: 8 }, { reps: 4, kg: 8 }, { reps: 1, kg: 8 }] });
   });
   it("changeKind keeps ids, exercises, title and note; prescriptions reset", () => {
     const withNote = ok(applyOps(upperA(), ops({ op: "updateBlock", blockId: "b4", patch: { note: "go" } }), LIB)).doc;
@@ -145,7 +170,7 @@ describe("applyOps", () => {
   it("moveItem into a sets block with another mode gives the item that block's default (MCP and builder drag alike)", () => {
     // straight (1 target) -> drop: a new exercise in the drop block copies its last item's chain.
     let d = ok(applyOps(upperA(), ops({ op: "moveItem", itemId: "i4", toBlockId: "b3" }), LIB)).doc;
-    expect(block(d, "b3").items[1]).toEqual({ id: "i4", exercise: "db-floor-press", sets: 3, targets: [{ reps: 12, kg: 10 }, { reps: 10, kg: 8 }, { reps: 8, kg: 6 }] });
+    expect(block(d, "b3").items[1]).toEqual({ id: "i4", exercise: "db-floor-press", sets: 1, targets: [{ reps: 12, kg: 10 }, { reps: 10, kg: 8 }, { reps: 8, kg: 6 }] });
     // drop chain -> straight: the target block's last item (1 target) is copied.
     d = ok(applyOps(upperA(), ops({ op: "moveItem", itemId: "i6", toBlockId: "b2", at: 0 }), LIB)).doc;
     expect(block(d, "b2").items[0]).toEqual({ id: "i6", exercise: "db-skull-crusher", ...pick(block(upperA(), "b2").items[1]!) });

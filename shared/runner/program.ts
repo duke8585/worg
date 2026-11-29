@@ -8,7 +8,7 @@
  *   emom   -> one 60s countdown per minute, showing that minute's item (auto)
  *   amrap  -> one countdown over the whole block, showing all items, with a tap round counter
  *   free   -> one countdown-to-target or stopwatch, ends on tap
- *   sets   -> work (no clock, ends on tap "done") then rest (countdown, starts on tap), per set
+ *   sets   -> work (no clock, ends on tap "done") then rest (countdown, starts on tap), per set; drops and rounds see sets.ts
  */
 import type { ExerciseId, Library } from "../exercise";
 import type { BlockId } from "../kinds/kind";
@@ -38,6 +38,8 @@ export type Line = {
   target?: Target;
   /** Drop set chain, done back to back. */
   drops?: Target[];
+  /** Pyramid step, or a drop with rest between drops: the item's whole chain and which step this segment is. */
+  chain?: { targets: Target[]; at: number };
   /** leftRight exercise: show L/R next to the name. Target seconds are the total across both sides. */
   leftRight?: boolean;
 };
