@@ -1,20 +1,74 @@
+import { useEffect, useState } from "react";
 import { exerciseLabel } from "../../shared/exercise";
 import { kindLabel, summarizeBlock } from "../../shared/kinds/registry";
+import { type WorkoutView, workoutApi, type WriteOutcome } from "../builder/workoutApi";
+import { ConfirmAction } from "../components/ConfirmAction";
 import { duration } from "../lib/format";
 import { Link } from "../lib/router";
-import type { Snapshot } from "../store/snapshot";
+import { loadSnapshot, type PublishedWorkout, type Snapshot } from "../store/snapshot";
 
-/** A published workout, block by block, rendered from the kinds' shared summaries (the same text MCP shows). */
+const fromView = (v: WorkoutView): PublishedWorkout | undefined =>
+  v.published ? { id: v.id, version: v.version, revisionId: v.published.revisionId, doc: v.published.doc, publishedAt: v.published.publishedAt, hasDraft: v.draft !== null } : undefined;
+
+const failure = (r: Exclude<WriteOutcome, { ok: true }>): string =>
+  r.reason === "conflict" ? "This workout changed meanwhile. Check the reloaded version and try again." : "message" in r ? r.message : "Not saved";
+
+/**
+ * A published workout, block by block, rendered from the kinds' shared summaries (the same text MCP shows).
+ * An archived one is not in the snapshot: it is fetched and shown with the archived notice and Restore, without Start or Edit.
+ */
 export function WorkoutPage({ id, data }: { id: string; data: Snapshot }) {
-  const w = data.workouts.find((x) => x.id === id);
+  const live = data.workouts.find((x) => x.id === id);
+  // undefined: not fetched (or not needed); null: not found.
+  const [fetched, setFetched] = useState<WorkoutView | null | undefined>(undefined);
+  const [error, setError] = useState<string | null>(null);
+  const inSnapshot = live !== undefined;
+
+  useEffect(() => {
+    if (inSnapshot) return;
+    let on = true;
+    workoutApi.get(id).then(
+      (v) => on && setFetched(v),
+      () => on && setFetched(null),
+    );
+    return () => {
+      on = false;
+    };
+  }, [id, inSnapshot]);
+
+  const w = live ?? (fetched ? fromView(fetched) : undefined);
   if (!w) {
+    if (!live && fetched === undefined) return <p className="muted">Loading...</p>;
     return (
       <p>
         No published workout "{id}". <Link href="/">All workouts</Link>
       </p>
     );
   }
+  const archived = !live && fetched?.archivedAt != null;
   const lib = data.library;
+
+  /** Stays on the page: the archived notice shows, with Restore right there. */
+  const onArchive = async (): Promise<void> => {
+    setError(null);
+    const r = await workoutApi.archive(w.id, w.version);
+    if (r.ok) setFetched(r.view);
+    else setError(failure(r));
+    await loadSnapshot();
+  };
+
+  const onRestore = async (): Promise<void> => {
+    if (!fetched) return;
+    setError(null);
+    const r = await workoutApi.unarchive(w.id, fetched.version);
+    if (r.ok) setFetched(r.view);
+    else {
+      if (r.reason === "conflict") setFetched(r.current);
+      setError(failure(r));
+    }
+    await loadSnapshot();
+  };
+
   return (
     <>
       <p className="small">
@@ -25,19 +79,37 @@ export function WorkoutPage({ id, data }: { id: string; data: Snapshot }) {
       <p className="small muted">
         {duration(w.doc, lib)} · revision {w.revisionId}
       </p>
-      {w.hasDraft && (
-        <p className="draft-note small">
-          Someone is editing this workout. This is the published version until the draft is published.
+      {archived ? (
+        <div className="notice archived" role="status">
+          <p>
+            <strong>Archived.</strong> This workout is hidden from the lists.
+          </p>
+          <button type="button" onClick={() => void onRestore()}>
+            Restore
+          </button>
+        </div>
+      ) : (
+        <>
+          {w.hasDraft && (
+            <p className="draft-note small">
+              Someone is editing this workout. This is the published version until the draft is published.
+            </p>
+          )}
+          <div className="workout-actions">
+            <Link href={`/workouts/${encodeURIComponent(w.id)}/run`} className="button primary big">
+              Start workout
+            </Link>
+            <Link href={`/workouts/${encodeURIComponent(w.id)}/edit`} className="button big">
+              {w.hasDraft ? "Edit draft" : "Edit"}
+            </Link>
+          </div>
+        </>
+      )}
+      {error && (
+        <p className="error small" role="alert">
+          {error}
         </p>
       )}
-      <div className="workout-actions">
-        <Link href={`/workouts/${encodeURIComponent(w.id)}/run`} className="button primary big">
-          Start workout
-        </Link>
-        <Link href={`/workouts/${encodeURIComponent(w.id)}/edit`} className="button big">
-          {w.hasDraft ? "Edit draft" : "Edit"}
-        </Link>
-      </div>
       {w.doc.notes && <p className="notes">{w.doc.notes}</p>}
       <ol className="blocks">
         {w.doc.blocks.map((b) => {
@@ -62,6 +134,16 @@ export function WorkoutPage({ id, data }: { id: string; data: Snapshot }) {
           );
         })}
       </ol>
+      {!archived && (
+        <div className="archive-action">
+          <ConfirmAction
+            label="Archive workout"
+            prompt={`Archive ${w.doc.name}? It disappears from Workouts and Drafts. You can restore it from the archive.`}
+            confirm="Archive"
+            onConfirm={onArchive}
+          />
+        </div>
+      )}
     </>
   );
 }

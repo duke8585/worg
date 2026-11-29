@@ -4,14 +4,14 @@
  */
 import { type Context, Hono } from "hono";
 import { z } from "zod";
-import { ExerciseFilterSchema } from "../shared/fillers";
+import { ExerciseFilterSchema, findExercises } from "../shared/fillers";
 import { ExerciseInputSchema, type Library } from "../shared/exercise";
 import { SessionInputSchema } from "../shared/session";
 import { WorkoutDocInputSchema } from "../shared/workout/doc";
 import { EditOpSchema } from "../shared/workout/ops";
 import { NewerDocError, StoredDocError } from "../shared/workout/upcast";
 import { type AuthEnv, authRoutes, devLoginEnabled, PUBLIC_PATHS, requestUser, unauthenticated } from "./auth";
-import { archiveExercise, createExercise, type ExerciseWrite, findExercises, getExercise, loadLibrary, replaceExercise } from "./exercises";
+import { archiveExercise, createExercise, type ExerciseWrite, getExercise, loadLibrary, replaceExercise, unarchiveExercise } from "./exercises";
 import type { User } from "./session";
 import { seed } from "./seed";
 import { listSessions, recordSession } from "./sessions";
@@ -131,6 +131,7 @@ app.put("/exercises/:id", async (c) => {
 });
 
 app.post("/exercises/:id/archive", async (c) => exerciseWritten(c, await archiveExercise(c.env.DB, c.req.param("id"), c.get("user"), now())));
+app.post("/exercises/:id/unarchive", async (c) => exerciseWritten(c, await unarchiveExercise(c.env.DB, c.req.param("id"), c.get("user"), now())));
 
 // ---------- workouts ----------
 app.get("/workouts", async (c) => {

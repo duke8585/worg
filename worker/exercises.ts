@@ -1,11 +1,10 @@
 /**
  * The household exercise library in D1. Reads load the whole library (about 150 rows) and search it with
- * shared/fillers' searchExercises, so the builder's picker, REST and MCP rank the same way.
+ * shared/fillers' findExercises, so the builder's picker, REST and MCP rank the same way.
  * Writes use updated_at as the optimistic concurrency token (fridge-door's expected_updated_at pattern).
  * There is no DELETE: archive sets archived_at, so workout references never dangle.
  */
 import { type Exercise, type ExerciseId, type ExerciseInput, type Library, libraryOf } from "../shared/exercise";
-import { type ExerciseFilter, searchExercises } from "../shared/fillers";
 
 type ExerciseRow = {
   id: string;
@@ -65,19 +64,6 @@ export async function loadLibrary(db: D1Database): Promise<Library> {
 export async function getExercise(db: D1Database, id: string): Promise<Exercise | null> {
   const row = await db.prepare("SELECT * FROM exercises WHERE id = ?1").bind(id).first<ExerciseRow>();
   return row ? toExercise(row) : null;
-}
-
-/**
- * Search the library: every query word must match the name, a muscle group, a tag or an equipment value; filters AND
- * together. searchExercises skips archived exercises, so with includeArchived the archived ones are searched as a
- * separate library and listed after the active hits.
- */
-export function findExercises(lib: Library, query: string, filter: ExerciseFilter, includeArchived = false): Exercise[] {
-  const active = searchExercises(lib, query, filter);
-  if (!includeArchived) return active;
-  const archived = [...lib.values()].filter((e) => e.archivedAt !== null);
-  const hits = new Set(searchExercises(libraryOf(archived.map((e) => ({ ...e, archivedAt: null }))), query, filter).map((e) => e.id));
-  return [...active, ...archived.filter((e) => hits.has(e.id))];
 }
 
 export type ExerciseWrite = { ok: true; exercise: Exercise } | { ok: false; reason: "not_found" } | { ok: false; reason: "conflict"; current: Exercise };
@@ -143,6 +129,18 @@ export async function archiveExercise(db: D1Database, id: string, user: string, 
   await db
     .prepare("UPDATE exercises SET archived_at = ?2, updated_at = ?3, updated_by = ?4 WHERE id = ?1 AND archived_at IS NULL")
     .bind(id, now, after(now, current.updatedAt), user)
+    .run();
+  return { ok: true, exercise: (await getExercise(db, id))! };
+}
+
+/** Undo archive. Idempotent: unarchiving an active exercise changes nothing. */
+export async function unarchiveExercise(db: D1Database, id: string, user: string, now: string): Promise<ExerciseWrite> {
+  const current = await getExercise(db, id);
+  if (!current) return { ok: false, reason: "not_found" };
+  if (current.archivedAt === null) return { ok: true, exercise: current };
+  await db
+    .prepare("UPDATE exercises SET archived_at = NULL, updated_at = ?2, updated_by = ?3 WHERE id = ?1 AND archived_at IS NOT NULL")
+    .bind(id, after(now, current.updatedAt), user)
     .run();
   return { ok: true, exercise: (await getExercise(db, id))! };
 }

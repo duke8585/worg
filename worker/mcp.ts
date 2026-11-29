@@ -9,13 +9,13 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { EquipmentSchema, type Exercise, ExerciseIdSchema, ExerciseInputSchema, equipmentInUse, type Library, MUSCLE_GROUPS, MuscleGroupSchema } from "../shared/exercise";
-import { FillRequestSchema } from "../shared/fillers";
+import { FillRequestSchema, findExercises } from "../shared/fillers";
 import { BlockIdSchema } from "../shared/kinds/kind";
 import { BlockKindSchema, blockVariant, kindLabel, kindsReference } from "../shared/kinds/registry";
 import { checkPublishable, type WorkoutDoc, WorkoutDocInputSchema } from "../shared/workout/doc";
 import { docToMarkdown, estimateSeconds } from "../shared/workout/derive";
 import { EditOpSchema } from "../shared/workout/ops";
-import { archiveExercise, createExercise, type ExerciseWrite, findExercises, getExercise, replaceExercise } from "./exercises";
+import { archiveExercise, createExercise, type ExerciseWrite, getExercise, replaceExercise, unarchiveExercise } from "./exercises";
 import { listSessions } from "./sessions";
 import type { WorkoutStore, WorkoutView, WriteResult } from "./workouts";
 
@@ -206,6 +206,19 @@ export function createWorgServer({ db, user, store, library }: McpContext): McpS
     },
     async ({ id }) => {
       const r = await archiveExercise(db, id, user, now());
+      return r.ok ? ok({ exercise: compactExercise(r.exercise) }) : exerciseFailure(id, r);
+    },
+  );
+  server.registerTool(
+    "unarchive_exercise",
+    {
+      description:
+        "Restore an archived exercise: search and fillers find it again. Workouts that use it were never affected. Find archived exercises with search_exercises include_archived. Unarchiving an active exercise is a no-op.",
+      inputSchema: z.object({ id: ExerciseIdSchema }),
+      annotations: WRITE,
+    },
+    async ({ id }) => {
+      const r = await unarchiveExercise(db, id, user, now());
       return r.ok ? ok({ exercise: compactExercise(r.exercise) }) : exerciseFailure(id, r);
     },
   );

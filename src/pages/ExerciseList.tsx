@@ -1,18 +1,26 @@
 import { useMemo, useState } from "react";
 import { type Equipment, equipmentInUse, MUSCLE_GROUPS, type MuscleGroup } from "../../shared/exercise";
-import { searchExercises } from "../../shared/fillers";
+import { findExercises } from "../../shared/fillers";
 import { groupLabel } from "../lib/format";
 import { Link, navigate } from "../lib/router";
 import type { Snapshot } from "../store/snapshot";
 
 const toggle = <T,>(list: readonly T[], x: T): T[] => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
 
-/** Library search: the shared searchExercises (same ranking as the builder picker and MCP), plus group and equipment chips. */
+/**
+ * Library search: the shared findExercises (same ranking as the builder picker and MCP), plus group and equipment chips.
+ * "Show archived" lists the matching archived exercises after the active ones.
+ */
 export function ExerciseList({ data, query }: { data: Snapshot; query: string }) {
   const [groups, setGroups] = useState<MuscleGroup[]>([]);
   const [equipment, setEquipment] = useState<Equipment[]>([]);
+  const [showArchived, setShowArchived] = useState(false);
   const kit = useMemo(() => equipmentInUse(data.library), [data.library]);
-  const hits = useMemo(() => searchExercises(data.library, query, { groups, equipment, tags: [], intensity: [] }), [data.library, query, groups, equipment]);
+  const hits = useMemo(
+    () => findExercises(data.library, query, { groups, equipment, tags: [], intensity: [] }, showArchived),
+    [data.library, query, groups, equipment, showArchived],
+  );
+  const total = [...data.library.values()].filter((e) => showArchived || e.archivedAt === null).length;
   // The URL holds the search text, so the Exercises tab (a link to /exercises) clears it.
   const onQuery = (q: string): void => navigate(q ? `/exercises?q=${encodeURIComponent(q)}` : "/exercises", { replace: true });
   return (
@@ -36,15 +44,19 @@ export function ExerciseList({ data, query }: { data: Snapshot; query: string })
         </fieldset>
       )}
       <p className="small muted">
-        {hits.length} of {[...data.library.values()].filter((e) => e.archivedAt === null).length}
+        {hits.length} of {total} ·{" "}
+        <button type="button" className="link" onClick={() => setShowArchived(!showArchived)}>
+          {showArchived ? "Hide archived" : "Show archived"}
+        </button>
       </p>
       <ul className="rows">
         {hits.map((e) => (
           <li key={e.id}>
-            <Link href={`/exercises/${encodeURIComponent(e.id)}`} className="row-link">
+            <Link href={`/exercises/${encodeURIComponent(e.id)}`} className={`row-link${e.archivedAt ? " is-archived" : ""}`}>
               <span>
                 {e.name}
                 {e.sideMode === "leftRight" && <span className="lr">L/R</span>}
+                {e.archivedAt && <span className="badge archived">Archived</span>}
               </span>
               <span className="small muted">
                 {e.groups.map(groupLabel).join(", ")}

@@ -1,12 +1,15 @@
+import { useState } from "react";
 import type { ExerciseId } from "../../shared/exercise";
+import { ConfirmAction } from "../components/ConfirmAction";
 import { groupLabel, visibleTags } from "../lib/format";
 import { Link } from "../lib/router";
-import type { Snapshot } from "../store/snapshot";
+import { type Snapshot, setExerciseArchived } from "../store/snapshot";
 
 const INTENSITY = { warmup: "Warmup", work: "Work", peak: "Peak" } as const;
 
 export function ExercisePage({ id, data }: { id: string; data: Snapshot }) {
   const e = data.library.get(id as ExerciseId);
+  const [error, setError] = useState<string | null>(null);
   if (!e) {
     return (
       <p>
@@ -16,6 +19,10 @@ export function ExercisePage({ id, data }: { id: string; data: Snapshot }) {
   }
   const usedIn = data.workouts.filter((w) => w.doc.blocks.some((b) => b.items.some((i) => i.exercise === e.id)));
   const tags = visibleTags(e);
+  const setArchived = async (archived: boolean): Promise<void> => {
+    setError(null);
+    setError(await setExerciseArchived(e.id, archived));
+  };
   const video = e.videoUrl ?? `https://www.youtube.com/results?search_query=${encodeURIComponent(`${e.name} exercise`)}`;
   return (
     <>
@@ -26,7 +33,21 @@ export function ExercisePage({ id, data }: { id: string; data: Snapshot }) {
         {e.name}
         {e.sideMode === "leftRight" && <span className="lr">L/R</span>}
       </h1>
-      {e.archivedAt && <p className="error">Archived</p>}
+      {e.archivedAt && (
+        <div className="notice archived" role="status">
+          <p>
+            <strong>Archived.</strong> Hidden from the list, the picker and random fill; existing workouts keep it.
+          </p>
+          <button type="button" onClick={() => void setArchived(false)}>
+            Restore
+          </button>
+        </div>
+      )}
+      {error && (
+        <p className="error small" role="alert">
+          {error}
+        </p>
+      )}
       <dl className="facts">
         <dt>Muscles</dt>
         <dd>{e.groups.map(groupLabel).join(", ")}</dd>
@@ -71,6 +92,16 @@ export function ExercisePage({ id, data }: { id: string; data: Snapshot }) {
             ))}
           </ul>
         </>
+      )}
+      {!e.archivedAt && (
+        <div className="archive-action">
+          <ConfirmAction
+            label="Archive exercise"
+            prompt={`Archive ${e.name}? It stays in existing workouts but is hidden from the list, picker and random fill.`}
+            confirm="Archive"
+            onConfirm={() => setArchived(true)}
+          />
+        </div>
       )}
     </>
   );
