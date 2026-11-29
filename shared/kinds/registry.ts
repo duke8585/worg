@@ -46,6 +46,7 @@ type AnyKindModule = Pick<KindModule, "label" | "docs" | "palette" | "schema" | 
   estimateSeconds(block: Block, lib: Library): number | null;
   summarize(block: Block, lib: Library): string[];
   variant(block: Block): string | null;
+  facets(block: Block): string[];
 };
 const mod = (kind: BlockKind): AnyKindModule => KINDS[kind] as unknown as AnyKindModule;
 
@@ -54,6 +55,8 @@ export const estimateBlockSeconds = (b: Block, lib: Library): number | null => m
 export const summarizeBlock = (b: Block, lib: Library): string[] => mod(b.kind).summarize(b, lib);
 export const blockPublishProblems = (b: Block, lib: Library): string[] => mod(b.kind).publishProblems(b, lib);
 export const blockVariant = (b: Block): string | null => mod(b.kind).variant(b);
+/** Labels shown beside the kind (sets: mode, superset / giant set). */
+export const blockFacets = (b: Block): string[] => mod(b.kind).facets(b);
 
 const issues = (e: z.ZodError): string => e.issues.map((i) => (i.path.length ? `${i.path.join(".")}: ${i.message}` : i.message)).join("; ");
 

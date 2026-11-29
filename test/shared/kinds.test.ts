@@ -12,6 +12,7 @@ import {
   PALETTE,
   patchBlock,
   setItemPrescription,
+  blockFacets,
 } from "../../shared/kinds/registry";
 import { sets } from "../../shared/kinds/sets";
 import { timed } from "../../shared/kinds/timed";
@@ -166,11 +167,19 @@ describe("sets mode rules", () => {
     const b = setsBlock("drop");
     expect(patchBlock(b, { mode: "drop", restSeconds: 30 })).toEqual({ ...b, restSeconds: 30 });
   });
-  it("changing rounds recalculates chains that have a ladder, keeping kg by index", () => {
+  it("a hand-edited step survives a rounds change; only top and step recalculate", () => {
     const b = asSets(setItemPrescription(setsBlock("drop"), iid("i1"), { targets: [{ reps: 12, kg: 20 }, { reps: 9 }, { reps: 4, kg: 10 }], ladder: { top: { reps: 12, kg: 20 }, step: 4 } }));
     expect(b.items[0]!.targets[1]).toEqual({ reps: 9 }); // ladder + targets together: stored as given
     const r = patchBlock(b, { rounds: 2 }) as SetsBlock;
-    expect(r.items[0]!.targets).toEqual([{ reps: 12, kg: 20 }, { reps: 8, kg: 20 }, { reps: 4, kg: 10 }]);
+    expect(r.items[0]).toEqual(b.items[0]);
+    const s = asSets(setItemPrescription(r, iid("i1"), { ladder: { top: { reps: 12, kg: 20 }, step: 3 } }));
+    expect(s.items[0]!.targets).toEqual([{ reps: 12, kg: 20 }, { reps: 9, kg: 20 }, { reps: 6, kg: 10 }, { reps: 3, kg: 20 }]);
+  });
+  it("facets: the mode, plus superset / giant set by item count", () => {
+    expect(blockFacets(setsBlock("pyramid"))).toEqual(["pyramid"]);
+    expect(blockFacets(setsBlock("straight", "push-up", "pull-up"))).toEqual(["straight", "superset"]);
+    expect(blockFacets(setsBlock("drop", "push-up", "pull-up", "dead-hang"))).toEqual(["drop", "giant set"]);
+    expect(blockFacets(createBlock({ kind: "emom" }, { id: bid("b1"), items: [] }))).toEqual([]);
   });
 });
 
@@ -186,6 +195,16 @@ describe("sets prescriptions with a ladder", () => {
     expect(t.items[0]).toEqual({ id: "i1", exercise: "push-up", sets: 2, targets: [{ reps: 5 }, { reps: 6 }] });
     const n = asSets(setItemPrescription(setsBlock("drop"), iid("i1"), { ladder: null }));
     expect(n.items[0]).toEqual({ id: "i1", exercise: "push-up", sets: 1, targets: [{ reps: 12 }, { reps: 8 }, { reps: 4 }] });
+  });
+  it("refuses a sets count for pyramid and drop instead of changing its meaning", () => {
+    expect(() => setItemPrescription(setsBlock("drop"), iid("i1"), { sets: 3 })).toThrow(/item i1 \(sets\): a drop set is one set; use the block's rounds to repeat it/);
+    expect(() => setItemPrescription(setsBlock("pyramid"), iid("i1"), { sets: 3 })).toThrow(/pyramid sets come from the ladder/);
+    // The derived value itself is accepted, so a full prescription read back from a doc can be sent again.
+    expect(asSets(setItemPrescription(setsBlock("drop"), iid("i1"), { sets: 1, targets: [{ reps: 8 }, { reps: 6 }] })).items[0]!.sets).toBe(1);
+    expect(asSets(setItemPrescription(setsBlock("pyramid"), iid("i1"), { sets: 3, targets: [{ reps: 8 }, { reps: 9 }, { reps: 8 }] })).items[0]!.sets).toBe(3);
+  });
+  it("checks the ladder even when targets come with it", () => {
+    expect(() => setItemPrescription(setsBlock("pyramid"), iid("i1"), { ladder: { top: { reps: 30 }, step: 1 }, targets: [{ reps: 1 }] })).toThrow(/max 40/);
   });
   it("rejects a ladder that gives no drop, and any ladder on straight sets", () => {
     expect(() => setItemPrescription(setsBlock("drop"), iid("i1"), { ladder: { top: { reps: 3 }, step: 5 } })).toThrow(/item i1 \(sets\): .*no drop/);

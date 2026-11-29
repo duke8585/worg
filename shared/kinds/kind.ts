@@ -101,6 +101,8 @@ export type KindSpec<K extends string, F extends z.ZodRawShape, P extends z.ZodR
   summarize(block: B, lib: Library): string[];
   /** Facet for the derived index: sets -> its mode, others -> null. */
   variant(block: B): string | null;
+  /** Labels beside the kind wherever a block is shown (block card pills, help page): sets -> mode and superset / giant set. Default none. */
+  facets?(block: B): string[];
 };
 
 export type KindModule<K extends string = string, F extends z.ZodRawShape = z.ZodRawShape, P extends z.ZodRawShape = z.ZodRawShape> =
@@ -134,6 +136,7 @@ export function defineKind<K extends string, F extends z.ZodRawShape, P extends 
     ...rest,
     applyPatch: spec.applyPatch ?? ((b, p) => ({ ...b, ...p })),
     applyPrescription: spec.applyPrescription ?? ((_b, current, patch) => ({ ...current, ...patch })),
+    facets: spec.facets ?? (() => []),
     schema: schema as unknown as KindModule<K, F, P>["schema"],
     patchSchema: patchSchema as unknown as KindModule<K, F, P>["patchSchema"],
     prescriptionSchema: prescriptionSchema as unknown as KindModule<K, F, P>["prescriptionSchema"],

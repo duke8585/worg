@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { type WorkoutDoc, emptyDoc } from "../../shared/workout/doc";
 import { type ApplyResult, applyOps, buildDoc, type EditOp, nextBlockId, nextItemId } from "../../shared/workout/ops";
 import { UPPER_A } from "../../shared/workout/examples";
-import { ladderChain } from "../../shared/ladder";
 import { LIB } from "./fixtures";
 
 const ok = (r: ApplyResult) => {
@@ -119,10 +118,20 @@ describe("applyOps", () => {
     d = ok(applyOps(d, ops({ op: "setPrescription", itemId: "i5", prescription: { ladder: { top: { reps: 11 }, step: 2 } } }), LIB)).doc;
     const item = block(d, "b2").items[1] as { sets: number; targets: object[] };
     expect(item).toMatchObject({ sets: 11, ladder: { top: { reps: 11 }, step: 2 } });
-    expect(item.targets).toEqual(ladderChain("pyramid", { top: { reps: 11 }, step: 2 }, []));
+    expect(item.targets).toEqual([1, 3, 5, 7, 9, 11, 9, 7, 5, 3, 1].map((reps) => ({ reps })));
     // Too long a chain is rejected with a reason, not clamped.
     const r = applyOps(d, ops({ op: "setPrescription", itemId: "i5", prescription: { ladder: { top: { reps: 100 }, step: 1 } } }), LIB);
     expect(r).toMatchObject({ ok: false, error: { opIndex: 0, message: expect.stringContaining("max 40") } });
+  });
+  it("a v1-shaped drop block from MCP is rejected with a reason, not stored with another meaning", () => {
+    const r = buildDoc(
+      {
+        name: "x",
+        blocks: [{ kind: "sets", mode: "drop", restSeconds: 60, items: [{ exercise: "db-skull-crusher", sets: 3, targets: [{ reps: 12, kg: 10 }, { reps: 10, kg: 8 }, { reps: 8, kg: 6 }] }] }],
+      } as never,
+      LIB,
+    );
+    expect(r).toMatchObject({ ok: false, error: { opIndex: 0, message: expect.stringContaining("a drop set is one set; use the block's rounds to repeat it") } });
   });
   it("addBlock in authoring form takes a ladder per item", () => {
     const d = ok(

@@ -10,7 +10,7 @@
  * it had at the same index, else copies the top's kg (or none). The top step always takes the top's kg.
  */
 import { z } from "zod";
-import { isTimed, type Target, TargetSchema } from "./target";
+import { amountOf, isTimed, type Target, TargetSchema, withAmount } from "./target";
 
 export type LadderMode = "pyramid" | "drop";
 
@@ -19,13 +19,6 @@ export type Ladder = z.infer<typeof LadderSchema>;
 
 /** Longest chain a ladder may produce (a pyramid of top 20 step 1 is 39 steps). Also the targets cap of a sets item. */
 export const MAX_STEPS = 40;
-
-export const amountOf = (t: Target): number => (isTimed(t) ? t.seconds : t.reps);
-/** A target like `like` (same unit) with another amount and kg. */
-export const withAmount = (like: Target, amount: number, kg: number | undefined): Target => {
-  const k = kg === undefined ? {} : { kg };
-  return isTimed(like) ? { seconds: amount, ...k } : { reps: amount, ...k };
-};
 
 /** The amounts alone. Never empty for top >= 1. */
 export function ladderValues(mode: LadderMode, top: number, step: number): number[] {
@@ -51,6 +44,13 @@ export function ladderProblem(mode: LadderMode, ladder: Ladder): string | null {
   if (mode === "drop" && n < 2) return `top ${amountOf(ladder.top)} step ${ladder.step} gives no drop; use a step smaller than the top`;
   return null;
 }
+
+/**
+ * Which step of a chain is its top, the same everywhere (builder bars, runner, help page): the ladder's top index when
+ * the chain has a ladder, else the largest step.
+ */
+export const chainTop = (mode: LadderMode, targets: readonly Target[], hasLadder: boolean): number =>
+  hasLadder ? topIndex(mode, targets.length) : targets.indexOf(maxTarget(targets));
 
 /** The largest target (first if tied): the top of a chain that has no ladder (hand-written or from schema v1). */
 export const maxTarget = (targets: readonly Target[]): Target => targets.reduce((best, t) => (amountOf(t) > amountOf(best) ? t : best));

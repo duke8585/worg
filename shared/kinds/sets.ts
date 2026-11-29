@@ -13,7 +13,7 @@
 import { z } from "zod";
 import { exerciseLabel, type Library } from "../exercise";
 import { GLOSSARY, SETS_DEFAULTS } from "../glossary";
-import { fitLadder, type Ladder, ladderChain, LadderSchema, ladderProblem, MAX_STEPS, maxTarget } from "../ladder";
+import { chainTop, fitLadder, type Ladder, ladderChain, LadderSchema, ladderProblem, MAX_STEPS, maxTarget } from "../ladder";
 import { countdownCues, isLeftRight, type Line, lineOf, type Segment } from "../runner/program";
 import { formatTarget, isTimed, type Target, TargetSchema } from "../target";
 import { type BlockOf, defineKind, EditRejected } from "./kind";
@@ -80,7 +80,7 @@ const docs = [
   `\`sets\`: Rounds > Sets > Reps with rest timers. All items of the block are done in turn, one set each, then the rest (2 items = ${GLOSSARY.superset.term.toLowerCase()}, 3+ = ${GLOSSARY.giantSet.term.toLowerCase()}); an item with fewer sets or a shorter chain drops out at the end.`,
   `Fields: \`mode\` straight|pyramid|drop; \`restSeconds\`: ${GLOSSARY.restBetweenSets.term.toLowerCase()} (straight, default ${REST.straight}; pyramid, default ${REST.pyramid}) or ${GLOSSARY.restBetweenDrops.term.toLowerCase()} (drop, default ${REST.drop}: the chain is one tap); \`rounds\` (pyramid/drop: how often the whole chain repeats, default ${SETS_DEFAULTS.rounds}; straight must be 1); \`roundRestSeconds\`: ${GLOSSARY.restBetweenRounds.term.toLowerCase()} (default ${SETS_DEFAULTS.roundRestSeconds}).`,
   "Item: `targets` (list of {reps}|{seconds}, optional kg), `sets`, optional `ladder` {top: target, step}. straight: `sets` x the one target. pyramid: each target is one set (`sets` = number of targets, derived). drop: the whole chain is one set (`sets` 1, derived).",
-  "Ladder (pyramid/drop): send `ladder` without `targets` and the chain is calculated in the unit of the top: drop = top, top-step, top-2*step ... while > 0 (top 11 step 2 -> 11 9 7 5 3 1); pyramid mirrors it with the top in the middle (1 3 5 7 9 11 9 7 5 3 1). kg is never calculated: a step keeps the kg it had at the same index, else copies the top's. `targets` without `ladder` hand-sets the chain and drops the ladder (`ladder: null` drops it too); both together are stored as given. Changing `rounds` recalculates chains that have a ladder.",
+  "Ladder (pyramid/drop): send `ladder` without `targets` and the chain is calculated in the unit of the top: drop = top, top-step, top-2*step ... while > 0 (top 11 step 2 -> 11 9 7 5 3 1); pyramid mirrors it with the top in the middle (1 3 5 7 9 11 9 7 5 3 1). kg is never calculated: a step keeps the kg it had at the same index, else copies the top's. `targets` without `ladder` hand-sets the chain and drops the ladder (`ladder: null` drops it too); both together are stored as given. `sets` must be left out for pyramid and drop (a drop set is one set; repeat it with `rounds`).",
   'Example: {"kind":"sets","mode":"drop","rounds":3,"roundRestSeconds":60,"items":[{"exercise":"db-skull-crusher","ladder":{"top":{"reps":12,"kg":10},"step":2}}]}',
   'Example: {"kind":"sets","mode":"pyramid","items":[{"exercise":"push-up","ladder":{"top":{"reps":11},"step":2}}]}',
 ].join("\n");
@@ -134,11 +134,6 @@ export const sets = defineKind({
         items: block.items.map((i) => ({ id: i.id, exercise: i.exercise, ...reshape(i, to) })),
       };
     }
-    // Agreed design: changing Rounds recalculates every chain that has a ladder (hand edits are overwritten).
-    if (next.mode !== "straight" && next.rounds !== block.rounds) {
-      const mode = next.mode;
-      return { ...next, items: block.items.map((i) => (i.ladder ? { ...i, ...fromLadder(mode, i.ladder, i.targets) } : i)) };
-    }
     return next;
   },
   applyPrescription(block, current, patch) {
@@ -146,16 +141,27 @@ export const sets = defineKind({
     if (block.mode === "straight") return merged;
     const mode = block.mode;
     if (patch.ladder === null) delete merged.ladder;
-    else if (patch.ladder !== undefined && patch.targets === undefined) {
+    else if (patch.ladder !== undefined) {
       const ladder = LadderSchema.safeParse(patch.ladder);
       // An invalid ladder is left for the prescription parse, which names the field.
       if (ladder.success) {
         const problem = ladderProblem(mode, ladder.data);
         if (problem) throw new EditRejected(problem);
-        merged.targets = ladderChain(mode, ladder.data, current.targets);
+        if (patch.targets === undefined) merged.targets = ladderChain(mode, ladder.data, current.targets);
       }
-    } else if (patch.targets !== undefined && patch.ladder === undefined) delete merged.ladder;
-    if (Array.isArray(merged.targets)) merged.sets = mode === "pyramid" ? merged.targets.length : 1;
+    } else if (patch.targets !== undefined) delete merged.ladder;
+    if (Array.isArray(merged.targets)) {
+      const derived = mode === "pyramid" ? merged.targets.length : 1;
+      // A v1-shaped `sets` (drop: repeat the chain) would silently change meaning; refuse it instead.
+      if (patch.sets !== undefined && patch.sets !== derived) {
+        throw new EditRejected(
+          mode === "drop"
+            ? `a drop set is one set; use the block's rounds to repeat it (got sets ${String(patch.sets)})`
+            : `pyramid sets come from the ladder (one per step, here ${derived}); leave sets out (got sets ${String(patch.sets)})`,
+        );
+      }
+      merged.sets = derived;
+    }
     return merged;
   },
   publishProblems: (block) => (block.items.length === 0 ? ["add at least one exercise"] : []),
@@ -174,12 +180,16 @@ export const sets = defineKind({
     return [settingsLine(block), ...block.items.map((i) => `${exerciseLabel(lib, i.exercise)} ${describe(block.mode, i)}`)];
   },
   variant: (block) => block.mode,
+  facets: (block) => [block.mode, ...groupOf(block)],
 });
+
+/** The one place that names a group: 2 items are a superset, 3 or more a giant set. */
+const groupOf = (block: SetsBlock): string[] => (block.items.length === 2 ? ["superset"] : block.items.length > 2 ? ["giant set"] : []);
 
 const LETTERS = "ABCDEFGHIJKLMNOPQRST";
 
 function settingsLine(block: SetsBlock): string {
-  const group = block.items.length === 2 ? "superset, " : block.items.length > 2 ? "giant set, " : "";
+  const group = groupOf(block).map((g) => `${g}, `).join("");
   const rounds = block.rounds > 1 ? `, ${block.rounds} rounds, ${block.roundRestSeconds}s between rounds` : "";
   if (block.mode === "straight") return `${group}rest ${block.restSeconds}s`;
   if (block.mode === "pyramid") return `${group}pyramid, rest ${block.restSeconds}s between sets${rounds}`;
@@ -203,6 +213,13 @@ function work(block: SetsBlock, lib: Library, heading: string, item: Item, targe
     ? { ...base, clock: { type: "countdown", seconds: target.seconds }, start: "auto", end: "clock", cues: countdownCues(target.seconds, isLeftRight(lib, item.exercise)) }
     : { ...base, clock: { type: "none" }, end: "tap", cues: [] };
 }
+
+/** The chain shown with a pyramid or drop segment; `at` is the step this segment plays, if it plays one. */
+const chainOf = (mode: "pyramid" | "drop", item: Item, at?: number): NonNullable<Line["chain"]> => ({
+  targets: item.targets,
+  top: chainTop(mode, item.targets, item.ladder !== undefined),
+  ...(at === undefined ? {} : { at }),
+});
 
 /** A rest. Between sets and rounds it waits for a tap (rack the weights first); between drops it starts by itself. */
 const rest = (block: SetsBlock, heading: string, seconds: number, start: "tap" | "auto"): Segment => ({
@@ -237,7 +254,7 @@ function compileSets(block: SetsBlock, lib: Library): Segment[] {
       const steps = Math.max(...block.items.map((i) => i.targets.length));
       for (let k = 0; k < steps; k++) {
         for (const [n, item] of block.items.entries()) {
-          if (item.targets.length > k) out.push(work(block, lib, `${round}Set ${k + 1}/${steps}${letter(n)}`, item, item.targets[k]!, { chain: { targets: item.targets, at: k } }));
+          if (item.targets.length > k) out.push(work(block, lib, `${round}Set ${k + 1}/${steps}${letter(n)}`, item, item.targets[k]!, { chain: chainOf(block.mode, item, k) }));
         }
         if (k < steps - 1 && block.restSeconds > 0) out.push(rest(block, "Rest", block.restSeconds, "tap"));
       }
@@ -246,14 +263,14 @@ function compileSets(block: SetsBlock, lib: Library): Segment[] {
     for (const [n, item] of block.items.entries()) {
       if (block.restSeconds === 0) {
         // No rest between drops: the chain runs back to back with no clock of its own, the user taps when the last step is done.
-        const line = lineOf(lib, item.exercise, { target: item.targets[0]!, drops: item.targets });
+        const line = lineOf(lib, item.exercise, { target: item.targets[0]!, drops: item.targets, chain: chainOf("drop", item) });
         out.push({ blockId: block.id, role: "work", heading: `${round}Drop set${letter(n)}`, lines: [line], clock: { type: "none" }, end: "tap", cues: [] });
         continue;
       }
       const drops = item.targets.length - 1;
       for (const [k, target] of item.targets.entries()) {
         if (k > 0) out.push(rest(block, "Rest", block.restSeconds, "auto"));
-        out.push(work(block, lib, `${round}${k === 0 ? "Top" : `Drop ${k}/${drops}`}${letter(n)}`, item, target, { chain: { targets: item.targets, at: k } }));
+        out.push(work(block, lib, `${round}${k === 0 ? "Top" : `Drop ${k}/${drops}`}${letter(n)}`, item, target, { chain: chainOf("drop", item, k) }));
       }
     }
   }

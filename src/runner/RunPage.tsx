@@ -8,7 +8,8 @@ import { exerciseLabel, type Library } from "../../shared/exercise";
 import { compileProgram } from "../../shared/runner/compile";
 import { type PlayerEvent, type PlayerState, start, step, view } from "../../shared/runner/player";
 import type { Line, Program, Segment } from "../../shared/runner/program";
-import { formatTarget, isTimed } from "../../shared/target";
+import { formatTarget } from "../../shared/target";
+import { ChainBars } from "../components/ChainBars";
 import { api } from "../lib/api";
 import { clock } from "../lib/format";
 import { Link, navigate } from "../lib/router";
@@ -212,15 +213,8 @@ function RunLine({ line, lib, seg, seconds }: { line: Line; lib: Library; seg: S
       ) : (
         line.target && seg.clock.type !== "none" && <span className="run-target">{formatTarget(line.target)}</span>
       )}
-      {line.chain && (
-        <span className="run-chain" role="img" aria-label={`Step ${line.chain.at + 1} of ${line.chain.targets.length}`}>
-          {line.chain.targets.map((t, k) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: a step is its position in the chain
-            <span key={k} className={k === line.chain!.at ? "on" : k < line.chain!.at ? "done" : undefined}>
-              {isTimed(t) ? t.seconds : t.reps}
-            </span>
-          ))}
-        </span>
+      {line.chain && line.chain.at !== undefined && (
+        <ChainBars targets={line.chain.targets} top={line.chain.top} at={line.chain.at} size="mini" label={`Step ${line.chain.at + 1} of ${line.chain.targets.length}`} />
       )}
     </li>
   );

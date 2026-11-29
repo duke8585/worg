@@ -24,8 +24,6 @@ export type KindEditor<K extends BlockKind> = {
   Fields: (props: KindEditorProps<K>) => ReactNode;
   /** null for kinds whose items carry no prescription (the block times them). */
   ItemPrescription: ((props: KindEditorProps<K> & { itemId: BlockByKind[K]["items"][number]["id"] }) => ReactNode) | null;
-  /** Extra outlined pills in the block card header (sets: mode and superset / giant set). */
-  pills?: (block: BlockByKind[K]) => string[];
 };
 
 type SetsBlock = BlockByKind["sets"];
@@ -129,9 +127,6 @@ function SetsItemPrescription({ block, dispatch, itemId }: KindEditorProps<"sets
   );
 }
 
-/** Outlined pills beside the kind pill: the sets mode, and the group when there is one. */
-const setsPills = (block: SetsBlock): string[] => [block.mode, ...(block.items.length === 2 ? ["superset"] : block.items.length > 2 ? ["giant set"] : [])];
-
 export const KIND_EDITORS: { [K in BlockKind]: KindEditor<K> } = {
   free: {
     Fields: (props) => (
@@ -193,7 +188,7 @@ export const KIND_EDITORS: { [K in BlockKind]: KindEditor<K> } = {
     ),
     ItemPrescription: ItemTarget,
   },
-  sets: { Fields: SetsFields, ItemPrescription: SetsItemPrescription, pills: setsPills },
+  sets: { Fields: SetsFields, ItemPrescription: SetsItemPrescription },
 };
 
 /** The editor for a block of any kind. One cast: TS can't correlate KIND_EDITORS[b.kind] with b (as registry.ts `mod`). */

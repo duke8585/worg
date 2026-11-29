@@ -6,8 +6,9 @@
  *   one step     {targets, ladder}   -> stored as given, the ladder stays as the generator
  */
 import { useState } from "react";
-import { amountOf, chainSummary, inferStep, type Ladder, type LadderMode, ladderChain, ladderProblem, maxTarget, topIndex, withAmount } from "../../shared/ladder";
-import { formatTarget, isTimed, type Target } from "../../shared/target";
+import { chainSummary, chainTop, inferStep, type Ladder, type LadderMode, ladderChain, ladderProblem, maxTarget } from "../../shared/ladder";
+import { amountOf, isTimed, type Target, withAmount } from "../../shared/target";
+import { ChainBars } from "../components/ChainBars";
 import { LabelRow, NumberField, TargetEditor } from "./fields";
 
 type Props = {
@@ -25,9 +26,7 @@ export function LadderEditor({ mode, item, rounds, onPrescription }: Props) {
   // A chain without a ladder (hand-set over MCP, or from schema v1) shows a ladder guessed from it; nothing is striped.
   const ladder = item.ladder ?? { top: maxTarget(item.targets), step: inferStep(mode, item.targets) };
   const calc = item.ladder ? ladderChain(mode, item.ladder, item.targets) : null;
-  const top = item.ladder ? topIndex(mode, item.targets.length) : item.targets.indexOf(maxTarget(item.targets));
-  const max = Math.max(...item.targets.map(amountOf));
-  const unit = isTimed(item.targets[0]!) ? "s" : "";
+  const differs = item.targets.map((t, k) => calc !== null && (calc[k] === undefined || amountOf(calc[k]!) !== amountOf(t) || isTimed(calc[k]!) !== isTimed(t)));
 
   const setLadder = (next: Ladder): void => {
     const p = ladderProblem(mode, next);
@@ -59,28 +58,15 @@ export function LadderEditor({ mode, item, rounds, onPrescription }: Props) {
           Not changed: {problem}.
         </p>
       )}
-      <ol className="ladder-bars" aria-label={mode === "pyramid" ? "Pyramid steps" : "Drop steps"}>
-        {item.targets.map((t, k) => {
-          const differs = calc !== null && (calc[k] === undefined || amountOf(calc[k]!) !== amountOf(t) || isTimed(calc[k]!) !== isTimed(t));
-          const cls = `bar${k === top ? " top" : ""}${differs ? " differs" : ""}${open === k ? " on" : ""}`;
-          return (
-            // biome-ignore lint/suspicious/noArrayIndexKey: a step is its position in the chain
-            <li key={k}>
-              <button
-                type="button"
-                className={cls}
-                style={{ height: `${Math.max(12, (amountOf(t) / max) * 100)}%` }}
-                aria-expanded={open === k}
-                aria-label={`${stepName(mode, k)}: ${formatTarget(t)}${differs ? `, changed by hand (calculated ${amountOf(calc![k] ?? t)})` : ""}. Edit`}
-                onClick={() => setEditing(open === k ? null : k)}
-              >
-                {amountOf(t)}
-                {unit}
-              </button>
-            </li>
-          );
-        })}
-      </ol>
+      <ChainBars
+        targets={item.targets}
+        top={chainTop(mode, item.targets, item.ladder !== undefined)}
+        label={mode === "pyramid" ? "Pyramid steps" : "Drop steps"}
+        differs={differs}
+        selected={open}
+        onSelect={(k) => setEditing(open === k ? null : k)}
+        stepName={(k) => stepName(mode, k)}
+      />
       {open !== null && current && (
         <div className="bar-edit">
           <span className="step-label">{stepName(mode, open)}</span>

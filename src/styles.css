@@ -1947,59 +1947,6 @@ fieldset.chips {
 .step-field .num-box input {
   width: 2.4rem;
 }
-.ladder-bars {
-  list-style: none;
-  margin: 0;
-  padding: 0 0 0.1rem;
-  display: flex;
-  align-items: flex-end;
-  gap: 3px;
-  height: 6.5rem;
-  overflow-x: auto;
-}
-.ladder-bars li {
-  flex: 1 0 1.5rem;
-  max-width: 2.75rem;
-  height: 100%;
-  display: flex;
-  align-items: flex-end;
-}
-.bar {
-  width: 100%;
-  min-width: 0;
-  min-height: 1.4rem;
-  padding: 0.15rem 0 0;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  border: 0;
-  border-radius: 6px 6px 3px 3px;
-  box-shadow: none;
-  background: color-mix(in srgb, var(--accent) 45%, var(--surface));
-  color: var(--accent-ink);
-  font-size: 0.72rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.bar.top {
-  background: var(--accent-strong);
-}
-.bar.differs {
-  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 45%, var(--surface)) 0 5px, color-mix(in srgb, var(--accent) 20%, var(--surface)) 5px 10px);
-  outline: 1.5px dashed var(--accent-strong);
-  outline-offset: -1.5px;
-  color: var(--fg);
-}
-.bar.top.differs {
-  background: repeating-linear-gradient(135deg, var(--accent-strong) 0 5px, color-mix(in srgb, var(--accent-strong) 60%, var(--surface)) 5px 10px);
-  color: var(--accent-ink);
-}
-.bar.on {
-  box-shadow: 0 0 0 3px var(--ring);
-}
-.bar:active {
-  transform: none;
-}
 .bar-edit {
   display: flex;
   flex-wrap: wrap;
@@ -2016,29 +1963,77 @@ fieldset.chips {
 .ladder-problem {
   margin: 0;
 }
-.run-chain {
-  flex-basis: 100%;
+/* A chain as bars (src/components/ChainBars.tsx): builder ("edit"), runner and help page ("mini"). */
+.chain-bars {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0.1rem;
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-  margin-top: 0.35rem;
-  font-size: 0.85rem;
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
+  align-items: flex-end;
+  gap: 3px;
+  height: 6.5rem;
+  overflow-x: auto;
 }
-.run-chain span {
-  min-width: 1.6rem;
-  padding: 0.05rem 0.3rem;
-  text-align: center;
-  border-radius: 6px;
-  border: 1px solid var(--line);
+.chain-bars.mini {
+  height: 3.5rem;
+  gap: 2px;
 }
-.run-chain .done {
-  opacity: 0.5;
+.chain-bars li {
+  flex: 1 0 1.5rem;
+  max-width: 2.75rem;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
 }
-.run-chain .on {
+.chain-bars.mini li {
+  flex-basis: 1.25rem;
+  max-width: 2.25rem;
+}
+.chain-bar {
+  width: 100%;
+  min-width: 0;
+  min-height: 1.4rem;
+  padding: 0.15rem 0 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px 6px 3px 3px;
+  box-shadow: none;
+  background: color-mix(in srgb, var(--accent) 45%, var(--surface));
   color: var(--accent-ink);
-  background: var(--accent-strong);
-  border-color: var(--accent-strong);
+  font-size: 0.72rem;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.mini .chain-bar {
+  min-height: 1.1rem;
+  font-size: 0.66rem;
+  border-radius: 4px 4px 2px 2px;
+}
+.chain-bar.top {
+  background: var(--accent-strong);
+}
+.chain-bar.differs {
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 45%, var(--surface)) 0 5px, color-mix(in srgb, var(--accent) 20%, var(--surface)) 5px 10px);
+  outline: 1.5px dashed var(--accent-strong);
+  outline-offset: -1.5px;
+  color: var(--fg);
+}
+.chain-bar.top.differs {
+  background: repeating-linear-gradient(135deg, var(--accent-strong) 0 5px, color-mix(in srgb, var(--accent-strong) 60%, var(--surface)) 5px 10px);
+  color: var(--accent-ink);
+}
+.chain-bar.on,
+.chain-bar.now {
+  box-shadow: 0 0 0 3px var(--ring);
+}
+.chain-bar.done {
+  opacity: 0.4;
+}
+.chain-bar:active {
+  transform: none;
+}
+.run-lines .chain-bars {
+  flex-basis: 100%;
 }

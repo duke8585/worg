@@ -18,6 +18,14 @@ export type Target = z.infer<typeof TargetSchema>;
 
 export const isTimed = (t: Target): t is Extract<Target, { seconds: number }> => "seconds" in t;
 
+/** The number of a target in its own unit: reps, or seconds. */
+export const amountOf = (t: Target): number => (isTimed(t) ? t.seconds : t.reps);
+/** A target like `like` (same unit) with another amount and kg. */
+export const withAmount = (like: Target, amount: number, kg: number | undefined): Target => {
+  const k = kg === undefined ? {} : { kg };
+  return isTimed(like) ? { seconds: amount, ...k } : { reps: amount, ...k };
+};
+
 /** "8", "8 @ 16kg", "30s". Used by summaries (MCP markdown, builder chips, runner labels). */
 export function formatTarget(t: Target): string {
   const amount = isTimed(t) ? `${t.seconds}s` : `${t.reps}`;

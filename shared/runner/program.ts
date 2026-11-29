@@ -38,8 +38,11 @@ export type Line = {
   target?: Target;
   /** Drop set chain, done back to back. */
   drops?: Target[];
-  /** Pyramid step, or a drop with rest between drops: the item's whole chain and which step this segment is. */
-  chain?: { targets: Target[]; at: number };
+  /**
+   * Pyramid or drop: the item's whole chain, which step is its top (ladder.chainTop) and, when this segment plays one
+   * step (pyramid, drop with rest between drops), which one.
+   */
+  chain?: { targets: Target[]; top: number; at?: number };
   /** leftRight exercise: show L/R next to the name. Target seconds are the total across both sides. */
   leftRight?: boolean;
 };
