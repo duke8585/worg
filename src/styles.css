@@ -2127,28 +2127,6 @@ fieldset.chips {
   background: color-mix(in srgb, var(--muted) 35%, var(--surface));
   color: var(--fg);
 }
-.strip-ladder {
-  display: flex;
-  align-items: flex-end;
-  gap: 3px;
-  height: 4rem;
-}
-.strip-ladder span {
-  flex: 1 1 0;
-  max-width: 2.5rem;
-  min-height: 1.1rem;
-  display: flex;
-  justify-content: center;
-  padding-top: 0.1rem;
-  border-radius: 4px 4px 2px 2px;
-  background: color-mix(in srgb, var(--accent) 45%, var(--surface));
-  color: var(--accent-ink);
-  font-size: 0.68rem;
-  font-weight: 700;
-}
-.strip-ladder .top {
-  background: var(--accent-strong);
-}
 .legend {
   list-style: none;
   margin: 0;

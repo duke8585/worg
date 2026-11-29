@@ -3,7 +3,7 @@
  * state machine (shared/runner/player.ts); this file feeds it events (a 200ms tick, taps, buttons), plays the cues it
  * returns and renders `view()`. It knows segments, never block kinds.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { exerciseLabel, type Library } from "../../shared/exercise";
 import { compileProgram } from "../../shared/runner/compile";
 import { type PlayerEvent, type PlayerState, start, step, view } from "../../shared/runner/player";
@@ -32,7 +32,19 @@ export function RunPage({ id, data }: { id: string; data: Snapshot }) {
       </main>
     );
   }
-  return <Runner source={{ type: "workout", workout, doc: workout.doc, lib: data.library, back: `/workouts/${encodeURIComponent(workout.id)}` }} />;
+  const back = `/workouts/${encodeURIComponent(workout.id)}`;
+  return (
+    <Runner
+      source={{
+        doc: workout.doc,
+        lib: data.library,
+        back: { href: back, label: workout.doc.name },
+        confirmLeave: true,
+        banner: null,
+        finish: (early) => <Finish workout={workout} early={early} />,
+      }}
+    />
+  );
 }
 
 /** A help page example (shared/workout/demos.ts) in the real runner: own in-memory library, nothing recorded. */
@@ -48,14 +60,26 @@ export function DemoRunPage({ id }: { id: string }) {
       </main>
     );
   }
-  return <Runner source={{ type: "demo", doc, lib: DEMO_LIBRARY, back: `/help#${demo.id}` }} />;
+  const back = { href: `/help#${demo.id}`, label: "Block types" };
+  return <Runner source={{ doc, lib: DEMO_LIBRARY, back, confirmLeave: false, banner: "Demo · not saved", finish: () => <DemoFinish name={doc.name} back={back.href} /> }} />;
 }
 
 /**
  * What the runner plays. A published workout records a session at the end; a demo never writes anything (no session,
  * no API call) and says so in a banner.
  */
-type RunSource = { doc: WorkoutDoc; lib: Library; back: string } & ({ type: "workout"; workout: PublishedWorkout } | { type: "demo" });
+type RunSource = {
+  doc: WorkoutDoc;
+  lib: Library;
+  /** Where close and the overview's back link go. */
+  back: { href: string; label: string };
+  /** Ask before leaving mid-run (a demo just leaves). */
+  confirmLeave: boolean;
+  /** Shown above the overview and the run screen, e.g. "Demo · not saved". */
+  banner: string | null;
+  /** The end screen; `early` when the user ended the workout before the last segment. */
+  finish: (early: boolean) => ReactNode;
+};
 
 function Runner({ source }: { source: RunSource }) {
   const { doc, lib } = source;
@@ -101,7 +125,7 @@ function Runner({ source }: { source: RunSource }) {
   };
 
   if (player === null) return <Overview source={source} program={program} onStart={begin} />;
-  if (player.finished || ended) return source.type === "demo" ? <DemoFinish source={source} /> : <Finish workout={source.workout} early={!player.finished} />;
+  if (player.finished || ended) return source.finish(!player.finished);
 
   const v = view(program, player, now);
   const seg = v.current!;
@@ -119,7 +143,7 @@ function Runner({ source }: { source: RunSource }) {
           className="ghost icon"
           aria-label="Close runner"
           onClick={() => {
-            if (source.type === "demo" || confirm("Leave the workout? Progress is not kept.")) navigate(source.back);
+            if (!source.confirmLeave || confirm("Leave the workout? Progress is not kept.")) navigate(source.back.href);
           }}
         >
           ✕
@@ -129,7 +153,7 @@ function Runner({ source }: { source: RunSource }) {
         </span>
         <span className="small muted">{doc.name}</span>
       </div>
-      {source.type === "demo" && <DemoBanner />}
+      {source.banner && <Banner text={source.banner} />}
       <progress max={program.segments.length} value={player.index} aria-label="Workout progress" />
 
       <h2 className="run-heading">{seg.heading}</h2>
@@ -251,9 +275,9 @@ function Overview({ source, program, onStart }: { source: RunSource; program: Pr
   return (
     <main className="page">
       <p className="small">
-        <Link href={source.back}>← {source.type === "demo" ? "Block types" : doc.name}</Link>
+        <Link href={source.back.href}>← {source.back.label}</Link>
       </p>
-      {source.type === "demo" && <DemoBanner />}
+      {source.banner && <Banner text={source.banner} />}
       <h1>{doc.name}</h1>
       <ol className="blocks compact">
         {program.blocks.map((b) => {
@@ -275,18 +299,18 @@ function Overview({ source, program, onStart }: { source: RunSource; program: Pr
   );
 }
 
-const DemoBanner = () => (
+const Banner = ({ text }: { text: string }) => (
   <p className="demo-banner" role="note">
-    Demo · not saved
+    {text}
   </p>
 );
 
-function DemoFinish({ source }: { source: RunSource }) {
+function DemoFinish({ name, back }: { name: string; back: string }) {
   return (
     <main className="page finish">
       <h1>Demo finished</h1>
-      <p className="muted">{source.doc.name}. Nothing was saved.</p>
-      <Link href={source.back} className="button primary wide big">
+      <p className="muted">{name}. Nothing was saved.</p>
+      <Link href={back} className="button primary wide big">
         Back to block types
       </Link>
     </main>
