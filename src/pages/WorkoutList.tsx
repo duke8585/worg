@@ -18,6 +18,7 @@ export function WorkoutList({ data }: { data: Snapshot }) {
     if (!showArchived) return;
     let live = true;
     setArchived(null);
+    setError(null);
     workoutApi.archived().then(
       (list) => live && setArchived(list.sort((a, b) => docOf(a).name.localeCompare(docOf(b).name))),
       (e: unknown) => live && setError(e instanceof Error ? e.message : String(e)),
@@ -30,7 +31,11 @@ export function WorkoutList({ data }: { data: Snapshot }) {
   const restore = async (w: WorkoutView): Promise<void> => {
     setError(null);
     const r = await workoutApi.unarchive(w.id, w.version);
-    if (!r.ok) return setError(r.reason === "conflict" ? "This workout changed meanwhile, reload and try again." : "message" in r ? r.message : "Could not restore");
+    if (!r.ok) {
+      // Keep the entry current so the next Restore sends the version the server has now.
+      if (r.reason === "conflict") setArchived((list) => list?.map((x) => (x.id === w.id ? r.current : x)) ?? null);
+      return setError(r.reason === "conflict" ? "This workout changed meanwhile. Check it and tap Restore again." : "message" in r ? r.message : "Could not restore");
+    }
     setArchived((list) => list?.filter((x) => x.id !== w.id) ?? null);
     await loadSnapshot();
   };
@@ -64,7 +69,7 @@ export function WorkoutList({ data }: { data: Snapshot }) {
       {error && <p className="error">{error}</p>}
       {showArchived &&
         (archived === null ? (
-          <p className="muted">Loading...</p>
+          !error && <p className="muted">Loading...</p>
         ) : archived.length === 0 ? (
           <p className="muted">No archived workouts.</p>
         ) : (
