@@ -2000,8 +2000,8 @@ fieldset.chips {
   border: 0;
   border-radius: 6px 6px 3px 3px;
   box-shadow: none;
-  background: color-mix(in srgb, var(--accent) 45%, var(--surface));
-  color: var(--accent-ink);
+  background: color-mix(in srgb, var(--accent) 30%, var(--surface));
+  color: var(--fg);
   font-size: 0.72rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -2012,21 +2012,23 @@ fieldset.chips {
   border-radius: 4px 4px 2px 2px;
 }
 .chain-bar.top {
-  background: var(--accent-strong);
+  background: var(--accent);
+  color: var(--accent-ink);
 }
 .chain-bar.differs {
-  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 45%, var(--surface)) 0 5px, color-mix(in srgb, var(--accent) 20%, var(--surface)) 5px 10px);
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 30%, var(--surface)) 0 5px, color-mix(in srgb, var(--accent) 12%, var(--surface)) 5px 10px);
   outline: 1.5px dashed var(--accent-strong);
   outline-offset: -1.5px;
   color: var(--fg);
 }
 .chain-bar.top.differs {
-  background: repeating-linear-gradient(135deg, var(--accent-strong) 0 5px, color-mix(in srgb, var(--accent-strong) 60%, var(--surface)) 5px 10px);
+  background: repeating-linear-gradient(135deg, var(--accent) 0 5px, color-mix(in srgb, var(--accent) 65%, var(--surface)) 5px 10px);
   color: var(--accent-ink);
 }
 .chain-bar.on,
 .chain-bar.now {
-  box-shadow: 0 0 0 3px var(--ring);
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
 }
 .chain-bar.done {
   opacity: 0.4;
