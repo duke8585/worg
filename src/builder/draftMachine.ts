@@ -12,7 +12,7 @@
  * - A rejected or failed request reverts to the confirmed doc and drops every unsent edit too (replaying them on the
  *   rolled-back doc could hit the wrong block); the notice says how many changes were lost.
  * - A save answered with a version beyond expected + 1 means another writer got in between: handled as a conflict.
- * - Publish / discard / restore lock the machine: no new edits, the queued ones flush, and the action only runs if every
+ * - Publish / discard / archive / restore lock the machine: no new edits, the queued ones flush, and the action only runs if every
  *   save since the lock succeeded as ours (`lock.outcome`).
  * - A batch carries at most MAX_BATCH_OPS ops (the API limit), never splitting one dispatched group.
  */
@@ -28,7 +28,7 @@ export type Notice =
   /** Network or server error: the changes were undone. */
   | { kind: "failed"; message: string; lost: number };
 
-export type WholeAction = "publish" | "discard" | "restore";
+export type WholeAction = "publish" | "discard" | "archive" | "restore";
 /** While set, edits are refused. `outcome` turns from "ok" to the first save failure seen after locking. */
 export type Lock = { action: WholeAction; outcome: "ok" | Notice["kind"] };
 
@@ -53,7 +53,7 @@ export type DraftEvent =
   | { type: "failed"; message: string }
   | { type: "lock"; action: WholeAction }
   | { type: "unlock" }
-  /** The locked whole-workout write (publish, discard, restore) succeeded. Unlocks. */
+  /** The locked whole-workout write (publish, discard, archive, restore) succeeded. Unlocks. */
   | { type: "replaced"; view: WorkoutView }
   | { type: "dismiss" };
 

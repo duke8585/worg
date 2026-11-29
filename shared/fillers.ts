@@ -5,7 +5,7 @@
  * is spent here, before an op exists).
  */
 import { z } from "zod";
-import { EquipmentSchema, type Exercise, type ExerciseId, type Library, MUSCLE_GROUPS, type MuscleGroup, MuscleGroupSchema } from "./exercise";
+import { EquipmentSchema, type Exercise, type ExerciseId, type Library, libraryOf, MUSCLE_GROUPS, type MuscleGroup, MuscleGroupSchema } from "./exercise";
 import type { BlockId } from "./kinds/kind";
 import type { EditOp } from "./workout/ops";
 import { exerciseIds, type WorkoutDoc } from "./workout/doc";
@@ -43,6 +43,18 @@ export function searchExercises(lib: Library, query: string, filter: ExerciseFil
     hits.push({ e, inName: words.filter((w) => name.includes(w)).length });
   }
   return hits.sort((a, b) => b.inName - a.inName || a.e.name.localeCompare(b.e.name)).map((h) => h.e);
+}
+
+/**
+ * searchExercises, optionally with the archived exercises too: they are searched as a separate library and listed
+ * after the active hits. REST, MCP search_exercises and the Exercises page's "show archived" share it.
+ */
+export function findExercises(lib: Library, query: string, filter: ExerciseFilter, includeArchived = false): Exercise[] {
+  const active = searchExercises(lib, query, filter);
+  if (!includeArchived) return active;
+  const archived = [...lib.values()].filter((e) => e.archivedAt !== null);
+  const hits = new Set(searchExercises(libraryOf(archived.map((e) => ({ ...e, archivedAt: null }))), query, filter).map((e) => e.id));
+  return [...active, ...archived.filter((e) => hits.has(e.id))];
 }
 
 const GROUP_LABEL: ReadonlyMap<MuscleGroup, string> = new Map(MUSCLE_GROUPS.map((g) => [g.id, g.label]));

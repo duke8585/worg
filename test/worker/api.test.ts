@@ -182,6 +182,18 @@ describe("REST", () => {
     expect(snap.workouts.map((w: { id: string }) => w.id)).toEqual(["upper-a"]);
   });
 
+  it("exercise archive and unarchive, idempotent; archived ones searchable on request", async () => {
+    const ids = async (q: string) => (await body(await call(`/api/exercises${q}`))).map((e: { id: string }) => e.id);
+    expect(await body(await call("/api/exercises/push-up/archive", { method: "POST" }))).toMatchObject({ id: "push-up", archivedAt: expect.any(String) });
+    expect(await ids("?q=push")).toEqual([]);
+    expect(await ids("?q=push&include_archived=true")).toEqual(["push-up"]);
+    const u = await call("/api/exercises/push-up/unarchive", { method: "POST" });
+    expect(await body(u)).toMatchObject({ id: "push-up", archivedAt: null });
+    expect((await call("/api/exercises/push-up/unarchive", { method: "POST" })).status).toBe(200);
+    expect(await ids("?q=push")).toEqual(["push-up"]);
+    expect((await call("/api/exercises/nope/unarchive", { method: "POST" })).status).toBe(404);
+  });
+
   it("a stored doc newer than this Worker is a 503 newer_doc, not a crash", async () => {
     await local.db
       .prepare("INSERT INTO workouts (id, draft_doc, draft_updated_by, draft_updated_at, write_token, created_by, created_at) VALUES ('future', ?1, 'bob', ?2, 't', 'bob', ?2)")
@@ -301,6 +313,7 @@ describe("MCP", () => {
       "put_exercise",
       "search_exercises",
       "search_workouts",
+      "unarchive_exercise",
       "unarchive_workout",
     ]);
     const edit = tools.find((t) => t.name === "edit_workout")!;
@@ -359,6 +372,19 @@ describe("MCP", () => {
     const u = await tool(token, "unarchive_workout", { id: "upper-a", expected_version: 3 });
     expect(u.data).toMatchObject({ version: 4, status: "published" });
     expect((await tool(token, "search_workouts", {})).data.workouts).toMatchObject([{ id: "upper-a", archived: false }]);
+  });
+
+  it("archive_exercise and unarchive_exercise round trip; search_exercises finds archived ones on request", async () => {
+    const token = await connect("alice");
+    expect((await tool(token, "archive_exercise", { id: "push-up" })).data).toMatchObject({ exercise: { id: "push-up", archived: true } });
+    expect((await tool(token, "search_exercises", { query: "push" })).data.exercises).toEqual([]);
+    expect((await tool(token, "search_exercises", { query: "push", include_archived: true })).data.exercises).toMatchObject([{ id: "push-up", archived: true }]);
+    const u = await tool(token, "unarchive_exercise", { id: "push-up" });
+    expect(u.data.exercise).toMatchObject({ id: "push-up" });
+    expect(u.data.exercise.archived).toBeUndefined();
+    expect((await tool(token, "unarchive_exercise", { id: "push-up" })).isError).toBeFalsy();
+    expect((await tool(token, "search_exercises", { query: "push" })).data.exercises).toMatchObject([{ id: "push-up" }]);
+    expect((await tool(token, "unarchive_exercise", { id: "nope" })).isError).toBe(true);
   });
 
   it("create_workout names the failing block", async () => {

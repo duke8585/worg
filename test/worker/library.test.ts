@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { ExerciseInput } from "../../shared/exercise";
-import type { ExerciseFilter } from "../../shared/fillers";
+import { type ExerciseFilter, findExercises } from "../../shared/fillers";
 import type { SessionInput } from "../../shared/session";
 import { UPPER_A } from "../../shared/workout/examples";
-import { archiveExercise, createExercise, findExercises, getExercise, loadLibrary, replaceExercise } from "../../worker/exercises";
+import { archiveExercise, createExercise, getExercise, loadLibrary, replaceExercise, unarchiveExercise } from "../../worker/exercises";
 import { listSessions, recordSession } from "../../worker/sessions";
 import { workoutStore } from "../../worker/workouts";
 import { LIB } from "../shared/fixtures";
@@ -78,6 +78,17 @@ describe("exercises", () => {
     expect(r).toMatchObject({ ok: true, exercise: { archivedAt: NOW } });
     expect(await archiveExercise(db, "push-up", "bob", "2026-11-27T00:00:00.000Z")).toMatchObject({ ok: true, exercise: { archivedAt: NOW } });
     expect(await getExercise(db, "push-up")).not.toBeNull();
+  });
+
+  it("unarchives idempotently, bumping updated_at and updated_by", async () => {
+    const a = await archiveExercise(db, "push-up", "alice", NOW);
+    const later = "2026-11-27T00:00:00.000Z";
+    const r = await unarchiveExercise(db, "push-up", "bob", later);
+    expect(r).toMatchObject({ ok: true, exercise: { archivedAt: null, updatedAt: later } });
+    expect(a.ok && r.ok && r.exercise.updatedAt > a.exercise.updatedAt).toBe(true);
+    expect(await db.prepare("SELECT updated_by FROM exercises WHERE id = 'push-up'").first("updated_by")).toBe("bob");
+    expect(await unarchiveExercise(db, "push-up", "carol", "2026-11-28T00:00:00.000Z")).toMatchObject({ ok: true, exercise: { updatedAt: later } });
+    expect(await unarchiveExercise(db, "nope", "alice", NOW)).toEqual({ ok: false, reason: "not_found" });
   });
 });
 

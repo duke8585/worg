@@ -10,6 +10,7 @@ import { estimateSeconds } from "../../shared/workout/derive";
 import { checkPublishable, type DocProblem, exerciseIds } from "../../shared/workout/doc";
 import type { EditOp } from "../../shared/workout/ops";
 import { Link, navigate } from "../lib/router";
+import { ConfirmAction } from "../components/ConfirmAction";
 import { loadSnapshot, type Snapshot } from "../store/snapshot";
 import { BlockCard, blockName } from "./BlockCard";
 import { useSortDrag } from "./drag";
@@ -24,11 +25,10 @@ const minutes = (s: number | null): string => (s === null ? "No fixed length" : 
 
 export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
   const lib = data.library;
-  const { state, dispatch, publish, discard, restore, dismiss } = useWorkoutDraft(id, lib);
+  const { state, dispatch, publish, discard, archive, restore, dismiss } = useWorkoutDraft(id, lib);
   const [sheet, setSheet] = useState<SheetState>(null);
   const [palette, setPalette] = useState(false);
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const [busy, setBusy] = useState<"publish" | "discard" | null>(null);
+  const [busy, setBusy] = useState<"publish" | "discard" | "archive" | null>(null);
   const [writeError, setWriteError] = useState<{ message: string; problems?: DocProblem[] } | null>(null);
 
   const doc = state.status === "ready" ? state.doc : null;
@@ -115,8 +115,17 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
       return;
     }
     setBusy(null);
-    setConfirmDiscard(false);
     setWriteError(r);
+  };
+
+  /** Stays on the page: the archived notice shows, with Restore right there. */
+  const onArchive = async (): Promise<void> => {
+    setBusy("archive");
+    setWriteError(null);
+    const r = await archive();
+    setBusy(null);
+    if (r.ok) await loadSnapshot();
+    else setWriteError(r);
   };
 
   const picking = sheet?.type === "add" ? blockOf(sheet.blockId) : undefined;
@@ -168,9 +177,7 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
             disabled={locked}
             onClick={() => {
               setWriteError(null);
-              void restore().then((r) => {
-                if (!r.ok) setWriteError(r);
-              });
+              void restore().then((r) => (r.ok ? loadSnapshot() : setWriteError(r)));
             }}
           >
             Restore
@@ -178,7 +185,7 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
         </div>
       )}
 
-      {/* Editing is off while publish / discard / restore runs (draftMachine lock). */}
+      {/* Editing is off while publish / discard / archive / restore runs (draftMachine lock). */}
       <fieldset className="edit-area" disabled={locked}>
       <section className="meta">
         <p className="eyebrow">{published ? (isDraft ? "Editing a published workout" : "Published workout") : "New workout, not published yet"}</p>
@@ -276,28 +283,31 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
             )}
           </div>
         )}
-        {(isDraft || !published) && !archived && (
+        {!archived && (
           <div className="discard">
-            {confirmDiscard ? (
-              <div className="confirm">
-                <p className="small">
-                  {published
+            {(isDraft || !published) && (
+              <ConfirmAction
+                label="Discard draft"
+                prompt={
+                  published
                     ? "Discard your changes? The published version stays as it is."
-                    : "Discard this workout? It was never published, so it is archived. You can restore it from Drafts."}
-                </p>
-                <div className="confirm-row">
-                  <button type="button" className="danger" onClick={() => void onDiscard()} disabled={busy !== null}>
-                    {published ? "Discard changes" : "Discard workout"}
-                  </button>
-                  <button type="button" className="ghost" onClick={() => setConfirmDiscard(false)}>
-                    Keep editing
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <button type="button" className="danger-ghost" onClick={() => setConfirmDiscard(true)}>
-                Discard draft
-              </button>
+                    : "Discard this workout? It was never published, so it is archived. You can restore it from Drafts."
+                }
+                confirm={published ? "Discard changes" : "Discard workout"}
+                cancel="Keep editing"
+                disabled={busy !== null}
+                onConfirm={onDiscard}
+              />
+            )}
+            {/* A never-published workout has no separate archive: discarding it archives it. */}
+            {published && (
+              <ConfirmAction
+                label="Archive workout"
+                prompt={`Archive ${d.name}? It disappears from Workouts and Drafts. You can restore it from the archive.`}
+                confirm="Archive"
+                disabled={busy !== null || locked}
+                onConfirm={onArchive}
+              />
             )}
           </div>
         )}

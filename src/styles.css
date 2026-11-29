@@ -930,6 +930,21 @@ fieldset.chips {
   display: grid;
   gap: 0.35rem;
 }
+.archived-list {
+  margin-top: 0.75rem;
+}
+.row-link.is-archived {
+  opacity: 0.75;
+}
+.row-link .badge {
+  margin-left: 0.4rem;
+  vertical-align: middle;
+}
+.archive-action {
+  margin-top: 1.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
 .draft-note {
   margin: 0.5rem 0 0;
   padding: 0.55rem 0.8rem;

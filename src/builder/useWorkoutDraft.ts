@@ -20,9 +20,9 @@ import { type WorkoutView, workoutApi, type WriteOutcome } from "./workoutApi";
 export type DraftState =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; doc: WorkoutDoc; view: WorkoutView; save: SaveStatus; notice: Notice | null; isDraft: boolean; /** publish/discard/restore running: editing is off */ locked: boolean };
+  | { status: "ready"; doc: WorkoutDoc; view: WorkoutView; save: SaveStatus; notice: Notice | null; isDraft: boolean; /** publish/discard/archive/restore running: editing is off */ locked: boolean };
 
-/** What publish / discard / restore report back to the page. */
+/** What publish / discard / archive / restore report back to the page. */
 export type WriteResult = { ok: true; view: WorkoutView } | { ok: false; message: string; problems?: DocProblem[] };
 
 export function useWorkoutDraft(
@@ -33,6 +33,7 @@ export function useWorkoutDraft(
   dispatch: (ops: EditOp[]) => void;
   publish: () => Promise<WriteResult>;
   discard: () => Promise<WriteResult>;
+  archive: () => Promise<WriteResult>;
   restore: () => Promise<WriteResult>;
   dismiss: () => void;
 } {
@@ -51,7 +52,7 @@ export function useWorkoutDraft(
       machine.current = next.machine;
       // The run list's "has a draft" flag follows every confirmed server view (the first save of a published workout creates its draft).
       const after = next.machine.view;
-      if (after !== before && after.published) setHasDraft(after.id, after.draft !== null);
+      if (after !== before && after.published) setHasDraft(after.id, after.draft !== null, after.version);
       if (next.batch) {
         const { expectedVersion, ops } = next.batch;
         void workoutApi.ops(workoutId, expectedVersion, ops).then((r) => apply(outcomeEvent(r)));
@@ -84,7 +85,7 @@ export function useWorkoutDraft(
   const idle = (): Promise<void> => (machine.current && !isIdle(machine.current) ? new Promise((resolve) => waiters.current.push(resolve)) : Promise.resolve());
 
   /**
-   * Publish / discard / restore. Locks editing first, lets the queued edits flush, and runs only if every save since the
+   * Publish / discard / archive / restore. Locks editing first, lets the queued edits flush, and runs only if every save since the
    * lock succeeded as ours: after a conflict or a failed save the server holds something else than what the user saw.
    */
   const whole = async (action: WholeAction, call: (version: number) => Promise<WriteOutcome>): Promise<WriteResult> => {
@@ -96,7 +97,7 @@ export function useWorkoutDraft(
     if (!m) return { ok: false, message: "Not loaded yet" };
     if (m.lock?.outcome !== "ok") {
       apply({ type: "unlock" });
-      const what = { publish: "Not published", discard: "Not discarded", restore: "Not restored" }[action];
+      const what = { publish: "Not published", discard: "Not discarded", archive: "Not archived", restore: "Not restored" }[action];
       return {
         ok: false,
         message: m.lock?.outcome === "conflict" ? `${what}: someone else changed this workout. Check the reloaded version and try again.` : `${what}: your last changes could not be saved.`,
@@ -126,6 +127,7 @@ export function useWorkoutDraft(
     dispatch,
     publish: () => whole("publish", (v) => workoutApi.publish(workoutId, v)),
     discard: () => whole("discard", (v) => workoutApi.discard(workoutId, v)),
+    archive: () => whole("archive", (v) => workoutApi.archive(workoutId, v)),
     restore: () => whole("restore", (v) => workoutApi.unarchive(workoutId, v)),
     dismiss: () => apply({ type: "dismiss" }),
   };
