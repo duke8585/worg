@@ -128,7 +128,12 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
         <Link href="/drafts" className="small">
           ← Drafts
         </Link>
-        <SavePill status={save} />
+        <span className="builder-top-end">
+          <Link href="/help" className="button help-btn" aria-label="Block types help" title="Block types">
+            ?
+          </Link>
+          <SavePill status={save} />
+        </span>
       </div>
 
       {notice && (

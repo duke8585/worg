@@ -24,6 +24,7 @@ shared/                         domain logic, imported by Worker and SPA; no I/O
     ops.ts *                    EditOp union, applyOps (pure, all-or-nothing, re-validates), buildDoc, id allocation
     derive.ts *                 indexRows, estimateSeconds, docToMarkdown
     examples.ts *               Upper A in authoring form (fixture + seed shape)
+    demos.ts                    help page examples (one per kind and sets variant) + their in-memory library
   runner/
     program.ts *                Segment/Clock/Cue/Program types; compileProgram via registry
     player.ts *                 pure wall-clock state machine over segments; emits cues

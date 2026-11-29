@@ -8,7 +8,8 @@ import { ExerciseList } from "./pages/ExerciseList";
 import { ExercisePage } from "./pages/ExercisePage";
 import { WorkoutList } from "./pages/WorkoutList";
 import { WorkoutPage } from "./pages/WorkoutPage";
-import { RunPage } from "./runner/RunPage";
+import { HelpPage } from "./pages/HelpPage";
+import { DemoRunPage, RunPage } from "./runner/RunPage";
 import { loadSnapshot, type Snapshot, snapshot } from "./store/snapshot";
 
 export function App() {
@@ -16,6 +17,8 @@ export function App() {
   const state = useSignal(snapshot);
   // The runner owns the whole screen: no header, nothing to mis-tap mid-set.
   if (route.name === "run" && state.status === "ready") return <RunPage key={route.id} id={route.id} data={state.data} />;
+  // Demos need no data: their library and workout are built in (shared/workout/demos.ts).
+  if (route.name === "demo") return <DemoRunPage key={route.id} id={route.id} />;
   const ready = (render: (data: Snapshot) => ReactNode): ReactNode => {
     if (state.status === "loading") return <p className="muted">Loading...</p>;
     if (state.status === "error")
@@ -33,7 +36,10 @@ export function App() {
     <>
       <Header user={state.status === "ready" ? state.data.user : undefined} section={route.name === "exercises" || route.name === "exercise" ? "exercises" : route.name === "drafts" || route.name === "edit" ? "drafts" : "workouts"} />
       <main className="page">
-        {ready((data) => {
+        {route.name === "help" ? (
+          <HelpPage />
+        ) : (
+          ready((data) => {
           switch (route.name) {
             case "workouts":
               return <WorkoutList data={data} />;
@@ -56,7 +62,8 @@ export function App() {
                 </p>
               );
           }
-        })}
+        })
+        )}
       </main>
     </>
   );
@@ -81,6 +88,9 @@ function Header({ user, section }: { user: string | undefined; section: "workout
           Exercises
         </Link>
       </nav>
+      <Link href="/help" className="header-icon help-link" aria-label="Block types help" title="Block types">
+        ?
+      </Link>
       <button type="button" className="header-icon ghost" onClick={toggleTheme} aria-label={themeLabel} title={themeLabel}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
           {mode === "dark" ? (
