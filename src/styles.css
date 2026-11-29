@@ -742,7 +742,7 @@ fieldset.chips {
   gap: 0.5rem;
   margin: 1rem 0 0.75rem;
 }
-.run-lines li {
+.run-lines > li {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
