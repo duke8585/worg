@@ -443,6 +443,30 @@ button:disabled {
 .card:active {
   transform: scale(0.99);
 }
+.list-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.sort-toggle {
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 400;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.sort-toggle strong {
+  color: var(--fg);
+  font-weight: 550;
+}
+.sort-options {
+  justify-content: flex-end;
+  margin-top: 0;
+}
+.card-dates {
+  font-size: 0.78rem;
+}
 .card strong {
   font-size: 1.1rem;
   letter-spacing: -0.01em;

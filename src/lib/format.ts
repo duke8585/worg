@@ -17,3 +17,11 @@ export function duration(doc: WorkoutDoc, lib: Library): string {
 
 /** EB provenance tags ("inventory:v13:equipment") are kept on the data but are noise in the UI. */
 export const visibleTags = (e: Exercise): string[] => e.tags.filter((t) => !t.startsWith("inventory:"));
+
+/** "5 Nov", with the year when it is not this year: "5 Nov 2025". */
+export function shortDate(iso: string): string {
+  const d = new Date(iso);
+  const opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" };
+  if (d.getFullYear() !== new Date().getFullYear()) opts.year = "numeric";
+  return d.toLocaleDateString(undefined, opts);
+}

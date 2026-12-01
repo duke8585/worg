@@ -35,6 +35,8 @@ export type Actor = { user: string; via: "app" | "mcp" | "seed" };
 export type WorkoutView = {
   id: string;
   version: number;
+  /** When the workout was first created (as a draft). */
+  createdAt: string;
   archivedAt: string | null;
   published: { revisionId: number; doc: WorkoutDoc; publishedAt: string; publishedBy: string | null } | null;
   draft: { doc: WorkoutDoc; updatedAt: string; updatedBy: string } | null;
@@ -91,6 +93,7 @@ export type WorkoutStore = {
 type Row = {
   id: string;
   version: number;
+  created_at: string;
   archived_at: string | null;
   published_revision_id: number | null;
   published_doc: string | null;
@@ -102,7 +105,7 @@ type Row = {
 };
 
 // publishedAt/publishedBy live on the revision; the join is by primary key, the doc itself comes from the row.
-const SELECT_VIEW = `SELECT w.id, w.version, w.archived_at, w.published_revision_id, w.published_doc, w.draft_doc, w.draft_updated_by, w.draft_updated_at,
+const SELECT_VIEW = `SELECT w.id, w.version, w.created_at, w.archived_at, w.published_revision_id, w.published_doc, w.draft_doc, w.draft_updated_by, w.draft_updated_at,
   r.created_at AS published_at, r.author AS published_by
   FROM workouts w LEFT JOIN workout_revisions r ON r.id = w.published_revision_id`;
 
@@ -121,6 +124,7 @@ function toView(r: Row): WorkoutView {
   return {
     id: r.id,
     version: r.version,
+    createdAt: r.created_at,
     archivedAt: r.archived_at,
     published:
       r.published_doc === null

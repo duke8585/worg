@@ -6,6 +6,7 @@ import { readDoc } from "../../shared/workout/upcast";
 export type WorkoutView = {
   id: string;
   version: number;
+  createdAt: string;
   archivedAt: string | null;
   published: { revisionId: number; doc: WorkoutDoc; publishedAt: string; publishedBy: string | null } | null;
   draft: { doc: WorkoutDoc; updatedAt: string; updatedBy: string } | null;

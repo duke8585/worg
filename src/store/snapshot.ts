@@ -12,14 +12,14 @@ import { signal } from "../lib/signal";
  * `hasDraft`: someone is editing it; the run list still plays this published doc until they publish.
  * `version`: the row's concurrency token, the expectedVersion for archive.
  */
-export type PublishedWorkout = { id: string; version: number; revisionId: number; doc: WorkoutDoc; publishedAt: string; hasDraft: boolean };
+export type PublishedWorkout = { id: string; version: number; revisionId: number; doc: WorkoutDoc; createdAt: string; publishedAt: string; hasDraft: boolean };
 
 export type Snapshot = { user: string; library: Library; workouts: PublishedWorkout[] };
 
 type Wire = {
   user: string;
   exercises: Exercise[];
-  workouts: { id: string; version: number; archivedAt: string | null; published: { revisionId: number; doc: unknown; publishedAt: string } | null; draft: unknown | null }[];
+  workouts: { id: string; version: number; createdAt: string; archivedAt: string | null; published: { revisionId: number; doc: unknown; publishedAt: string } | null; draft: unknown | null }[];
 };
 
 export type SnapshotState = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; data: Snapshot };
@@ -31,7 +31,7 @@ export async function loadSnapshot(): Promise<void> {
     const { body } = await api<Wire>("/snapshot");
     const workouts = body.workouts
       .filter((w) => w.published !== null && w.archivedAt === null)
-      .map((w) => ({ id: w.id, version: w.version, revisionId: w.published!.revisionId, doc: readDoc(w.published!.doc), publishedAt: w.published!.publishedAt, hasDraft: w.draft !== null }))
+      .map((w) => ({ id: w.id, version: w.version, revisionId: w.published!.revisionId, doc: readDoc(w.published!.doc), createdAt: w.createdAt, publishedAt: w.published!.publishedAt, hasDraft: w.draft !== null }))
       .sort((a, b) => a.doc.name.localeCompare(b.doc.name));
     snapshot.set({ status: "ready", data: { user: body.user, library: libraryOf(body.exercises), workouts } });
   } catch (e) {

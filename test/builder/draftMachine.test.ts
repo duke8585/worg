@@ -10,6 +10,7 @@ const ops = (...o: unknown[]) => o as EditOp[];
 const draftView = (doc: WorkoutDoc, version: number, by = "alice"): WorkoutView => ({
   id: "w",
   version,
+  createdAt: "2026-11-27T10:00:00.000Z",
   archivedAt: null,
   published: null,
   draft: { doc, updatedAt: "2026-11-27T10:00:00.000Z", updatedBy: by },
