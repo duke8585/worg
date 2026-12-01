@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Markdown } from "../components/Markdown";
 import { exerciseLabel } from "../../shared/exercise";
 import { kindLabel, summarizeBlock } from "../../shared/kinds/registry";
 import { type WorkoutView, workoutApi, type WriteOutcome } from "../builder/workoutApi";
@@ -110,7 +111,7 @@ export function WorkoutPage({ id, data }: { id: string; data: Snapshot }) {
           {error}
         </p>
       )}
-      {w.doc.notes && <p className="notes">{w.doc.notes}</p>}
+      {w.doc.notes && <Markdown className="notes md" text={w.doc.notes} />}
       <ol className="blocks">
         {w.doc.blocks.map((b) => {
           // summarize contract: settings line first, then one line per item in order (rationale.md item 7).

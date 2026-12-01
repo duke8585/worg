@@ -12,6 +12,7 @@
  * - Kind-agnostic: structure is handled here; anything kind-specific is delegated to registry
  *   (createBlock, patchBlock, setItemPrescription, newItemIn). There is no `switch (kind)` here.
  */
+import { NOTES_MARKDOWN } from "../markdown";
 import { z } from "zod";
 import { ExerciseIdSchema, type Library } from "../exercise";
 import { type BlockId, BlockIdSchema, EditRejected, type ItemId, ItemIdSchema } from "../kinds/kind";
@@ -22,7 +23,7 @@ import { BlockInputSchema, emptyDoc, unknownExercises, type WorkoutDoc, type Wor
 const At = z.number().int().min(0).optional();
 
 export const EditOpSchema = z.discriminatedUnion("op", [
-  z.object({ op: z.literal("setMeta"), name: z.string().trim().min(1).max(80).optional(), focus: z.string().max(120).optional(), notes: z.string().max(4000).optional() }),
+  z.object({ op: z.literal("setMeta"), name: z.string().trim().min(1).max(80).optional(), focus: z.string().max(120).optional(), notes: z.string().max(4000).describe(NOTES_MARKDOWN).optional() }),
   /** Full authoring form: `{preset:"drop"}` from a palette tile, or a complete block from Claude. */
   z.object({ op: z.literal("addBlock"), at: At, block: BlockInputSchema }),
   z.object({ op: z.literal("removeBlock"), blockId: BlockIdSchema }),

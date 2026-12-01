@@ -257,6 +257,26 @@ button:disabled {
   color: var(--fg);
   font-size: 0.95rem;
 }
+.notes.md {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.notes.md > * {
+  margin: 0;
+}
+.notes.md > * + * {
+  margin-top: 0.6em;
+}
+.notes.md h3 {
+  font-size: 1rem;
+}
+.notes.md ul,
+.notes.md ol {
+  padding-left: 1.25rem;
+}
+.notes.md code {
+  font-size: 0.9em;
+}
 
 /* header: sticky, translucent */
 .app-header {

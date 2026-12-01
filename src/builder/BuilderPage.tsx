@@ -193,7 +193,7 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
         <details open={Boolean(d.focus || d.notes)}>
           <summary>Focus and notes</summary>
           <TextField label="Focus" value={d.focus ?? ""} placeholder="e.g. horizontal push, vertical pull" maxLength={120} onCommit={(focus) => dispatch([{ op: "setMeta", focus }])} />
-          <TextField label="Notes" multiline value={d.notes ?? ""} placeholder="Anything to remember for this workout" maxLength={4000} onCommit={(notes) => dispatch([{ op: "setMeta", notes }])} />
+          <TextField label="Notes" multiline value={d.notes ?? ""} placeholder="Anything to remember for this workout. Markdown works: [label](https://...), **bold**, - lists" maxLength={4000} onCommit={(notes) => dispatch([{ op: "setMeta", notes }])} />
         </details>
         {published && !isDraft && <p className="small muted">Edits go to a draft. The workouts list keeps the published version until you publish.</p>}
       </section>
