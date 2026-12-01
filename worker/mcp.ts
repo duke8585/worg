@@ -13,6 +13,7 @@ import { FillRequestSchema, findExercises } from "../shared/fillers";
 import { BlockIdSchema } from "../shared/kinds/kind";
 import { BlockKindSchema, blockVariant, kindLabel, kindsReference } from "../shared/kinds/registry";
 import { checkPublishable, type WorkoutDoc, WorkoutDocInputSchema } from "../shared/workout/doc";
+import { NOTES_MARKDOWN } from "../shared/markdown";
 import { docToMarkdown, estimateSeconds } from "../shared/workout/derive";
 import { EditOpSchema } from "../shared/workout/ops";
 import { archiveExercise, createExercise, type ExerciseWrite, getExercise, replaceExercise, unarchiveExercise } from "./exercises";
@@ -52,6 +53,7 @@ function serverInstructions(user: string): string {
     `worg is a household workout organizer. You act as ${user}; every change is attributed to ${user}.`,
     "A workout is a list of typed blocks (free, timed, emom, amrap, sets). The block kinds reference is in the create_workout and edit_workout descriptions and in the worg://kinds resource; read it before writing blocks.",
     "New workouts are drafts. Edits always go to the draft; the household runs the published version until publish_workout.",
+    "A workout's notes are Markdown (links, bold, lists) and the app renders them with clickable links; its focus is one plain line.",
     "Prefer edit_workout with small ops over rewriting. Blocks and items have short ids (b2, i7) shown in every workout's markdown.",
     "Every write takes expected_version and returns the new version; pass that one to your next write.",
     "Exercise ids are slugs from search_exercises. Unknown ids are rejected; never invent one, create it with put_exercise if the user wants it.",
@@ -299,7 +301,7 @@ export function createWorgServer({ db, user, store, library }: McpContext): McpS
       description: [
         "Apply edit ops to the workout's draft (created from the published version if there is none; the run list keeps the published version until publish_workout). All ops apply or none; an error names the failing op index (0-based).",
         "Ops (blocks and items are addressed by the ids in the markdown; item ids are unique across the workout):",
-        "- setMeta{name?, focus?, notes?}",
+        `- setMeta{name?, focus?, notes?}: focus is one plain line; notes is ${NOTES_MARKDOWN} Put sources and other links in notes.`,
         "- addBlock{block, at?}: block in the same authoring form as create_workout (`kind` or `preset`, fields, items). `at` = 0-based position, default end.",
         "- removeBlock{blockId}, moveBlock{blockId, to}",
         "- updateBlock{blockId, patch}: title, note and any kind field, e.g. {rounds: 3} or {mode: 'drop'} (switching sets mode keeps the top target and gives the new mode's defaults: straight 3 sets, pyramid/drop a ladder from the top).",

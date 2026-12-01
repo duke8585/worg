@@ -10,6 +10,7 @@
  * `schemaVersion` lives INSIDE the JSON, so every persisted copy (D1 draft, revision rows, IndexedDB
  * cache) is self-describing and goes through the same readDoc(). There is no separate column to keep in sync.
  */
+import { NOTES_MARKDOWN } from "../markdown";
 import { z } from "zod";
 import { type ExerciseId, ExerciseIdSchema, type Library } from "../exercise";
 import { type Block, BlockKindSchema, BlockSchema, blockPublishProblems } from "../kinds/registry";
@@ -20,7 +21,7 @@ const meta = {
   name: z.string().trim().min(1).max(80),
   /** One line: "Horizontal push, vertical pull". */
   focus: z.string().trim().max(120).optional(),
-  notes: z.string().max(4000).optional(),
+  notes: z.string().max(4000).describe(NOTES_MARKDOWN).optional(),
 };
 
 export const WorkoutDocSchema = z
