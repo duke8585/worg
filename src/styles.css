@@ -304,13 +304,16 @@ button:disabled {
   font-size: 1.1rem;
   margin-right: 0.3rem;
 }
+/* The app icon as the mark; the accent ring and glow adapt to light and dark through the tokens. */
 .brand::before {
   content: "";
-  width: 0.7rem;
-  height: 0.7rem;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #7fe0ce, var(--accent) 60%, var(--rest));
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 0.4rem;
+  background: url("/icon.svg") center / cover;
+  box-shadow:
+    0 0 0 2px var(--accent-soft),
+    0 0 0.8rem color-mix(in srgb, var(--accent) 35%, transparent);
 }
 .tabs {
   display: flex;
