@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>worg</title>
+  <rect width="512" height="512" fill="#0f7c6e"/>
+  <g fill="#eef8f5">
+    <rect x="190" y="242" width="132" height="28"/>
+    <rect x="152" y="160" width="44" height="192" rx="14"/>
+    <rect x="316" y="160" width="44" height="192" rx="14"/>
+    <rect x="108" y="196" width="36" height="120" rx="12"/>
+    <rect x="368" y="196" width="36" height="120" rx="12"/>
+  </g>
+</svg>

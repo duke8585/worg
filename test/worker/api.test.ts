@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { UPPER_A } from "../../shared/workout/examples";
 import { authRoutes } from "../../worker/auth";
 import worker, { mcpApi } from "../../worker/index";
-import { b64url, SESSION_COOKIE, STATE_COOKIE, type User, verifySession } from "../../worker/session";
+import { b64url, SESSION_COOKIE, STATE_COOKIE, signSession, type User, verifySession } from "../../worker/session";
 import { LIB } from "../shared/fixtures";
 import { type AuthedInit, authedRequest, type Local, resetDb, seedLibrary, startLocal, TEST_LOGINS, TEST_ORIGIN, TEST_SECRET } from "./miniflare";
 
@@ -63,6 +63,23 @@ describe("login gate", () => {
     expect(await body(await call("/api/me", { as: "bob" }))).toEqual({ user: "bob" });
   });
 
+  it("slides the session: one older than a day is re-issued for 90 days, a fresh one and logout are not", async () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const withSession = async (ageMs: number) => ({ as: null, headers: { cookie: `${SESSION_COOKIE}=${await signSession(TEST_SECRET, "alice", Date.now() - ageMs)}` } });
+    const renewed = (res: Response) => res.headers.getSetCookie().find((c) => c.startsWith(`${SESSION_COOKIE}=`));
+
+    const old = await call("/api/me", await withSession(2 * DAY_MS));
+    expect(await body(old)).toEqual({ user: "alice" });
+    expect(renewed(old)).toMatch(/; Path=\/; Max-Age=7776000; HttpOnly; Secure; SameSite=Lax$/);
+    const value = renewed(old)!.split(";")[0]!.slice(SESSION_COOKIE.length + 1);
+    expect((await verifySession(value, TEST_SECRET))?.expiresS).toBeGreaterThan(Date.now() / 1000 + 89.9 * DAY_MS / 1000);
+    expect(renewed(await call("/workouts", await withSession(2 * DAY_MS)))).toBeDefined();
+
+    expect(renewed(await call("/api/me", await withSession(DAY_MS / 2)))).toBeUndefined();
+    const logout = await call("/logout", { ...(await withSession(2 * DAY_MS)), method: "POST" });
+    expect(logout.headers.getSetCookie()).toEqual([`${SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`]);
+  });
+
   describe("Google callback", () => {
     const authEnv = { SESSION_SECRET: TEST_SECRET, GOOGLE_CLIENT_ID: "g-client", GOOGLE_CLIENT_SECRET: "g-secret", LOGINS: TEST_LOGINS };
     const get = (path: string, headers: Record<string, string> = {}) => authRoutes(new Request(`${TEST_ORIGIN}${path}`, { headers }), authEnv) as Promise<Response>;
@@ -81,7 +98,7 @@ describe("login gate", () => {
         vi.fn(async () => Response.json({ id_token: idToken({ iss: "https://accounts.google.com", aud: "g-client", nonce: sent.get("nonce"), email_verified: true, email }) })),
       );
       const res = await get(`/auth/google/callback?code=c&state=${sent.get("state")}`, { cookie: `${STATE_COOKIE}=${cookieValue(start, STATE_COOKIE)}` });
-      return { res, session: await verifySession(cookieValue(res, SESSION_COOKIE), TEST_SECRET) };
+      return { res, session: (await verifySession(cookieValue(res, SESSION_COOKIE), TEST_SECRET))?.user ?? null };
     }
 
     it("logs in an allowlisted email as its household member", async () => {
