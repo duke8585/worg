@@ -67,6 +67,13 @@ describe("create", () => {
     expect(await indexOf("upper-a")).toHaveLength(8);
   });
 
+  it("returns the creation time, which a later publish keeps", async () => {
+    const w = await createUpperA();
+    expect(w.createdAt).toBe(w.draft!.updatedAt);
+    const p = okView(await store.publish(w.id, w.version));
+    expect(p.createdAt).toBe(w.createdAt);
+  });
+
   it("makes the id unique per name", async () => {
     await createUpperA();
     expect((await createUpperA()).id).toBe("upper-a-2");

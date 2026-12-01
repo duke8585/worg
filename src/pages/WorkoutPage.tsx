@@ -9,7 +9,7 @@ import { Link } from "../lib/router";
 import { loadSnapshot, type PublishedWorkout, type Snapshot } from "../store/snapshot";
 
 const fromView = (v: WorkoutView): PublishedWorkout | undefined =>
-  v.published ? { id: v.id, version: v.version, revisionId: v.published.revisionId, doc: v.published.doc, publishedAt: v.published.publishedAt, hasDraft: v.draft !== null } : undefined;
+  v.published ? { id: v.id, version: v.version, revisionId: v.published.revisionId, doc: v.published.doc, createdAt: v.createdAt, publishedAt: v.published.publishedAt, hasDraft: v.draft !== null } : undefined;
 
 const failure = (r: Exclude<WriteOutcome, { ok: true }>): string =>
   r.reason === "conflict" ? "This workout changed meanwhile. Check the reloaded version and try again." : "message" in r ? r.message : "Not saved";

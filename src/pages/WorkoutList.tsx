@@ -1,18 +1,32 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { kindLabel } from "../../shared/kinds/registry";
 import { type WorkoutView, workoutApi } from "../builder/workoutApi";
-import { duration } from "../lib/format";
+import { duration, shortDate } from "../lib/format";
 import { Link } from "../lib/router";
+import { signal, useSignal } from "../lib/signal";
+import { compareWorkouts, DEFAULT_SORT, nextSort, SORTS, type Sort } from "../lib/workoutSort";
 import { loadSnapshot, type Snapshot } from "../store/snapshot";
 
 /** What a list card names: the published doc, else the draft of a never-published workout. */
 const docOf = (w: WorkoutView) => (w.published ?? w.draft)!.doc;
+
+/** Outlives the page, so opening a workout and coming back keeps the chosen sort until the app reloads. */
+const sortSignal = signal<Sort>(DEFAULT_SORT);
 
 /** The run list: published, not archived. "Show archived" fetches the archived ones (published or not) to restore them. */
 export function WorkoutList({ data }: { data: Snapshot }) {
   const [showArchived, setShowArchived] = useState(false);
   const [archived, setArchived] = useState<WorkoutView[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [sortOpen, setSortOpen] = useState(false);
+  const sort = useSignal(sortSignal);
+  const workouts = useMemo(() => [...data.workouts].sort(compareWorkouts(sort)), [data.workouts, sort]);
+  const arrow = (
+    <>
+      <span aria-hidden="true">{sort.dir === "asc" ? " ↑" : " ↓"}</span>
+      <span className="sr-only">{sort.dir === "asc" ? "ascending" : "descending"}</span>
+    </>
+  );
 
   useEffect(() => {
     if (!showArchived) return;
@@ -42,14 +56,42 @@ export function WorkoutList({ data }: { data: Snapshot }) {
 
   return (
     <>
-      <h1>Workouts</h1>
+      <div className="list-head">
+        <h1>Workouts</h1>
+        {data.workouts.length > 1 && (
+          <button type="button" className="link sort-toggle" aria-expanded={sortOpen} aria-controls="sort-options" onClick={() => setSortOpen(!sortOpen)}>
+            Sort: <strong>{SORTS.find((o) => o.id === sort.id)!.label}</strong>
+            {arrow}
+          </button>
+        )}
+      </div>
+      {sortOpen && data.workouts.length > 1 && (
+        <fieldset id="sort-options" className="chips sort-options" aria-label="Sort">
+          {SORTS.map((o) => {
+            const active = sort.id === o.id;
+            return (
+              <button
+                key={o.id}
+                type="button"
+                className={active ? "chip on" : "chip"}
+                aria-pressed={active}
+                title={active ? "Tap again to reverse" : undefined}
+                onClick={() => sortSignal.set(nextSort(sort, o.id))}
+              >
+                {o.label}
+                {active && arrow}
+              </button>
+            );
+          })}
+        </fieldset>
+      )}
       {data.workouts.length === 0 ? (
         <p className="muted">
           No published workouts yet. Locally, <code>npm run seed</code> imports the exercise-blocks presets.
         </p>
       ) : (
         <ul className="cards">
-          {data.workouts.map((w) => {
+          {workouts.map((w) => {
             const kinds = [...new Set(w.doc.blocks.map((b) => kindLabel(b.kind)))].join(" · ");
             const exercises = w.doc.blocks.reduce((n, b) => n + b.items.length, 0);
             return (
@@ -59,6 +101,9 @@ export function WorkoutList({ data }: { data: Snapshot }) {
                   {w.doc.focus && <span className="muted">{w.doc.focus}</span>}
                   <span className="small muted">
                     {duration(w.doc, data.library)} · {exercises} exercises · {kinds}
+                  </span>
+                  <span className="small muted card-dates">
+                    created {shortDate(w.createdAt)} · modified {shortDate(w.publishedAt)}
                   </span>
                 </Link>
               </li>
