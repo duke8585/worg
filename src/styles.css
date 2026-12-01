@@ -266,7 +266,7 @@ button:disabled {
   display: flex;
   align-items: center;
   gap: 0.25rem;
-  padding: 0.5rem 0.6rem;
+  padding: 0.5rem max(0.6rem, env(safe-area-inset-right)) 0.5rem max(0.6rem, env(safe-area-inset-left));
   padding-top: max(0.5rem, env(safe-area-inset-top));
   background: color-mix(in srgb, var(--bg) 82%, transparent);
   -webkit-backdrop-filter: saturate(1.6) blur(14px);
@@ -378,7 +378,7 @@ button:disabled {
 
 /* pages */
 .page {
-  padding: 1rem 1rem;
+  padding: 1rem max(1rem, env(safe-area-inset-right)) 1rem max(1rem, env(safe-area-inset-left));
   max-width: 46rem;
   margin: 0 auto 5rem;
 }
@@ -1626,7 +1626,7 @@ fieldset.chips {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  padding: 0.6rem max(1rem, calc((100vw - 46rem) / 2 + 1rem));
+  padding: 0.6rem max(1rem, env(safe-area-inset-right), calc((100vw - 46rem) / 2 + 1rem)) 0.6rem max(1rem, env(safe-area-inset-left), calc((100vw - 46rem) / 2 + 1rem));
   padding-bottom: calc(0.6rem + env(safe-area-inset-bottom));
   background: color-mix(in srgb, var(--surface) 90%, transparent);
   -webkit-backdrop-filter: saturate(1.6) blur(14px);

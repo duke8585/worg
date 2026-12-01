@@ -1,5 +1,5 @@
 /**
- * Signed cookies for login: the 90-day session and the short-lived OAuth state.
+ * Signed cookies for login: the 90-day sliding session and the short-lived OAuth state.
  * Both are `<payload>.<HMAC-SHA256>` keyed by SESSION_SECRET, with a different label per kind so
  * one can never be replayed as the other. Rotating SESSION_SECRET logs everyone out.
  * Only standard web APIs, so this runs in workerd and in the node unit tests.
@@ -13,6 +13,8 @@ export type User = z.infer<typeof UserSchema>;
 
 export const SESSION_COOKIE = "worg_session";
 export const SESSION_MAX_AGE_S = 90 * 24 * 60 * 60;
+/** A session older than this is re-signed with a fresh 90 days on the next authenticated request. */
+export const SESSION_RENEW_AFTER_S = 24 * 60 * 60;
 export const STATE_COOKIE = "worg_oauth_state";
 export const STATE_MAX_AGE_S = 10 * 60;
 
@@ -63,12 +65,16 @@ export async function signSession(secret: string, user: User, nowMs: number = Da
 
 const SESSION_RE = new RegExp(`^(${USER_ID_PATTERN})\\.(\\d{1,12})\\.([A-Za-z0-9_-]{43})$`);
 
-export async function verifySession(value: string | undefined, secret: string | undefined, nowMs: number = Date.now()): Promise<User | null> {
+export type VerifiedSession = { user: User; expiresS: number };
+
+export async function verifySession(value: string | undefined, secret: string | undefined, nowMs: number = Date.now()): Promise<VerifiedSession | null> {
   const m = secret ? value?.match(SESSION_RE) : null;
   if (!m || Number(m[2]) <= nowS(nowMs)) return null;
   if (!(await macMatches(secret!, "worg-session.v1", `${m[1]}.${m[2]}`, m[3]!))) return null;
-  return m[1]!;
+  return { user: m[1]!, expiresS: Number(m[2]) };
 }
+
+export const renewalDue = (s: VerifiedSession, nowMs: number = Date.now()): boolean => s.expiresS - nowS(nowMs) < SESSION_MAX_AGE_S - SESSION_RENEW_AFTER_S;
 
 /** What the start route remembers for the callback. Google adds the PKCE verifier. */
 const OAuthStateSchema = z.discriminatedUnion("provider", [

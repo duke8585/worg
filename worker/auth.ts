@@ -5,7 +5,8 @@
  * - GET /login: provider buttons. /auth/<provider>/start sets a signed single-use state cookie
  *   and redirects to the provider; /auth/<provider>/callback checks it, asks the provider who
  *   this is, looks the identity up in LOGINS and sets `worg_session`.
- * - The acting user comes only from the session.
+ * - The acting user comes only from the session. The session slides: a request with a session older than a
+ *   day gets it re-signed for another 90 days (renewedSessionCookie), so a phone in daily use stays logged in.
  * - Without a session: /api/* -> 401 JSON {error:"auth_required"}, page navigations ->
  *   302 /login?next=..., other requests -> 401. The manifest and icons stay public because
  *   browsers fetch the manifest without cookies.
@@ -19,6 +20,7 @@ import {
   type OAuthState,
   randomToken,
   readCookie,
+  renewalDue,
   SESSION_COOKIE,
   SESSION_MAX_AGE_S,
   STATE_COOKIE,
@@ -42,7 +44,14 @@ export type AuthEnv = {
   DEV_LOGIN?: string;
 };
 
-export const PUBLIC_PATHS: ReadonlySet<string> = new Set(["/manifest.webmanifest", "/icon.svg", "/favicon.ico"]);
+export const PUBLIC_PATHS: ReadonlySet<string> = new Set([
+  "/manifest.webmanifest",
+  "/icon.svg",
+  "/icon-192.png",
+  "/icon-512.png",
+  "/apple-touch-icon.png",
+  "/favicon.ico",
+]);
 
 const NO_STORE = { "cache-control": "no-store" };
 
@@ -222,7 +231,9 @@ export const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, (c) => `&
 export function page(status: number, body: string, headers: Headers = new Headers(), opts: { title?: string; formAction?: string } = {}): Response {
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex"><title>${escapeHtml(opts.title ?? "Log in")} - worg</title>
+<meta name="robots" content="noindex">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="worg"><meta name="theme-color" content="#eef8f5" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0b1c1f" media="(prefers-color-scheme: dark)"><title>${escapeHtml(opts.title ?? "Log in")} - worg</title>
 <style>:root{color-scheme:light dark}body{font:16px/1.5 ui-sans-serif,system-ui,-apple-system,sans-serif;background:#eef8f5;color:#0e2a2b;display:grid;place-items:center;min-height:100vh;margin:0}
 main{background:#fff;padding:1.75rem;border-radius:16px;border:1px solid #d3e8e3;box-shadow:0 2px 4px #0e2a2b0a,0 8px 24px #0e2a2b14;width:min(20rem,90vw);display:grid;gap:.75rem}
 .btn,button{font:inherit;font-weight:600;padding:.7rem;border-radius:12px;border:0;background:#0f7c6e;color:#fff;text-align:center;text-decoration:none;cursor:pointer}
@@ -236,7 +247,7 @@ button.secondary{background:#d5f2ea;color:#0b6b5f}
   headers.set("x-frame-options", "DENY");
   headers.set(
     "content-security-policy",
-    `default-src 'none'; style-src 'unsafe-inline'; form-action 'self'${opts.formAction ? ` ${opts.formAction}` : ""}; frame-ancestors 'none'`,
+    `default-src 'none'; style-src 'unsafe-inline'; manifest-src 'self'; img-src 'self'; form-action 'self'${opts.formAction ? ` ${opts.formAction}` : ""}; frame-ancestors 'none'`,
   );
   return new Response(html, { status, headers });
 }
@@ -358,10 +369,21 @@ export async function authRoutes(req: Request, env: AuthEnv, nowMs: number = Dat
   return new Response(null, { status: 302, headers });
 }
 
-/** The session's user while they are still in LOGINS, so removing someone ends their sessions. */
+/** The session while its user is still in LOGINS, so removing someone ends their sessions. */
+async function currentSession(req: Request, env: AuthEnv, nowMs: number) {
+  const session = await verifySession(readCookie(req, SESSION_COOKIE), env.SESSION_SECRET, nowMs);
+  return session && users(env).includes(session.user) ? session : null;
+}
+
 export async function sessionUser(req: Request, env: AuthEnv, nowMs: number = Date.now()): Promise<User | null> {
-  const user = await verifySession(readCookie(req, SESSION_COOKIE), env.SESSION_SECRET, nowMs);
-  return user && users(env).includes(user) ? user : null;
+  return (await currentSession(req, env, nowMs))?.user ?? null;
+}
+
+/** A Set-Cookie with a fresh 90-day session, when the request carries a valid one older than a day. */
+export async function renewedSessionCookie(req: Request, env: AuthEnv, nowMs: number = Date.now()): Promise<string | null> {
+  const session = await currentSession(req, env, nowMs);
+  if (!session || !renewalDue(session, nowMs)) return null;
+  return cookie(SESSION_COOKIE, await signSession(env.SESSION_SECRET!, session.user, nowMs), SESSION_MAX_AGE_S);
 }
 
 /** The acting user comes from the session only, never from anything the client claims. */

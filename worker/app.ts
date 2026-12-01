@@ -10,7 +10,7 @@ import { SessionInputSchema } from "../shared/session";
 import { WorkoutDocInputSchema } from "../shared/workout/doc";
 import { EditOpSchema } from "../shared/workout/ops";
 import { NewerDocError, StoredDocError } from "../shared/workout/upcast";
-import { type AuthEnv, authRoutes, devLoginEnabled, PUBLIC_PATHS, requestUser, unauthenticated } from "./auth";
+import { type AuthEnv, authRoutes, devLoginEnabled, PUBLIC_PATHS, renewedSessionCookie, requestUser, unauthenticated } from "./auth";
 import { archiveExercise, createExercise, type ExerciseWrite, getExercise, loadLibrary, replaceExercise, unarchiveExercise } from "./exercises";
 import type { User } from "./session";
 import { seed } from "./seed";
@@ -217,13 +217,21 @@ app.notFound((c) => c.json({ error: "not_found" }, 404));
  * (assets.run_worker_first: true). /api goes to Hono and everything else to the assets binding,
  * which still applies the SPA fallback (deep links get index.html).
  */
+async function route(req: Request, env: Bindings, ctx: ExecutionContext): Promise<Response> {
+  const { pathname } = new URL(req.url);
+  if (pathname === "/api" || pathname.startsWith("/api/")) return app.fetch(req, env, ctx);
+  if (PUBLIC_PATHS.has(pathname) || (await requestUser(req, env))) return env.ASSETS.fetch(req);
+  return unauthenticated(req);
+}
+
 export const appHandler = {
   async fetch(req, env, ctx) {
     const handled = await authRoutes(req, env);
     if (handled) return handled;
-    const { pathname } = new URL(req.url);
-    if (pathname === "/api" || pathname.startsWith("/api/")) return app.fetch(req, env, ctx);
-    if (PUBLIC_PATHS.has(pathname) || (await requestUser(req, env))) return env.ASSETS.fetch(req);
-    return unauthenticated(req);
+    const [res, renewed] = await Promise.all([route(req, env, ctx), renewedSessionCookie(req, env)]);
+    if (!renewed) return res;
+    const out = new Response(res.body, res);
+    out.headers.append("set-cookie", renewed);
+    return out;
   },
 } satisfies ExportedHandler<Bindings>;

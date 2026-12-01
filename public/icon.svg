@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>worg</title>
+  <rect width="512" height="512" fill="#0f7c6e"/>
+  <clipPath id="above-plate-bottoms"><rect x="140" y="0" width="232" height="352"/></clipPath>
+  <polyline clip-path="url(#above-plate-bottoms)" points="146,372 256,228 366,372" fill="none" stroke="#eef8f5" stroke-width="30" stroke-linejoin="round"/>
+  <g fill="#eef8f5">
+    <rect x="132" y="160" width="40" height="192" rx="14"/>
+    <rect x="340" y="160" width="40" height="192" rx="14"/>
+    <rect x="100" y="196" width="26" height="120" rx="11"/>
+    <rect x="386" y="196" width="26" height="120" rx="11"/>
+    <rect x="72" y="216" width="22" height="80" rx="10"/>
+    <rect x="418" y="216" width="22" height="80" rx="10"/>
+  </g>
+</svg>
