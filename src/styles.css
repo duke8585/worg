@@ -939,8 +939,14 @@ fieldset.chips {
   background: var(--state-btn-hover);
   border-color: var(--state-btn-hover);
 }
-/* Wide screens: what to do now on the left, what is next and the controls on the right. */
-@media (min-width: 760px) {
+/* Desktop and tablets: the phone column, centered and a bit wider, so the stage and controls stay together. */
+@media (min-width: 760px) and (min-height: 601px) {
+  .runner {
+    max-width: 40rem;
+  }
+}
+/* Wide but short (landscape phones): what to do now on the left, what is next and the controls on the right. */
+@media (min-width: 760px) and (max-height: 600px) {
   .runner {
     max-width: 68rem;
     display: grid;
