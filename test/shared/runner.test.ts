@@ -218,6 +218,25 @@ describe("block start", () => {
     ({ s } = run(prog, start(prog, T0), { type: "tick", now: blockOneEnds + 5_000 }, { type: "skip", now: blockOneEnds + 6_000 }));
     expect(view(prog, s, blockOneEnds + 6_000)).toMatchObject({ current: { role: "work" }, blockIndex: 1, seconds: 40 });
   });
+  it("FitZip shape: the timed bear crawl block does not run straight into the crab hold block", () => {
+    const timed = (exercise: string, sets: number, seconds: number, restSeconds: number) => ({ kind: "sets", restSeconds, items: [{ exercise, sets, targets: [{ seconds }] }] });
+    const add = (block: object) => ({ op: "addBlock", block });
+    const prog = compileProgram(
+      one(
+        { kind: "sets", restSeconds: 90, items: [{ exercise: "push-up", sets: 1, targets: [{ reps: 12 }] }] },
+        add(timed("side-plank", 4, 30, 60)),
+        add(timed("dead-hang", 3, 30, 60)),
+        add(timed("side-plank", 3, 30, 45)),
+        add(timed("dead-hang", 1, 15, 90)),
+        add(timed("side-plank", 3, 30, 60)),
+      ),
+      LIB,
+    );
+    expect(prog.blocks.map((b) => prog.segments[b.firstSegment]!.role)).toEqual(["work", "ready", "ready", "ready", "ready", "ready"]);
+    const thirdBlockEnds = T0 + (15 + 4 * 30 + 3 * 60 + 15 + 3 * 30 + 2 * 60) * 1000;
+    const { s } = run(prog, start(prog, T0), { type: "tap", now: T0 }, { type: "tick", now: thirdBlockEnds + 5_000 });
+    expect(view(prog, s, thirdBlockEnds + 5_000)).toMatchObject({ current: { role: "ready" }, blockIndex: 3, seconds: 10 });
+  });
 });
 
 // ---- player ----
