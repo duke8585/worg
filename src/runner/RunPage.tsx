@@ -219,6 +219,7 @@ function Runner({ source }: { source: RunSource }) {
 function mainAction(seg: Segment, paused: boolean, waiting: boolean): { label: string; event: EventType } {
   if (paused) return { label: "Resume", event: "resume" };
   if (waiting) return { label: "Start", event: "tap" };
+  if (seg.role === "ready") return { label: "Start now", event: "skip" };
   if (seg.roundCounter) return { label: "+1 round", event: "tap" };
   if (seg.end === "tap") return { label: "Done", event: "tap" };
   return { label: "Pause", event: "pause" };

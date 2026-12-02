@@ -188,9 +188,9 @@ describe("Upper A", () => {
     const prog = compileProgram(r.doc, LIB);
     expect(prog.blocks.map((b) => [b.blockId, b.title, b.firstSegment, b.segmentCount])).toEqual([
       ["b1", "warmup", 0, 5],
-      ["b2", "strength", 5, 11],
-      ["b3", "drop", 16, 5],
-      ["b4", "finisher", 21, 8],
+      ["b2", "strength", 5, 12],
+      ["b3", "drop", 17, 6],
+      ["b4", "finisher", 23, 9],
     ]);
     const count = (blockId: string, role: string) => prog.segments.filter((s) => s.blockId === blockId && s.role === role).length;
     expect([count("b1", "work"), count("b1", "rest")]).toEqual([3, 2]);
@@ -198,22 +198,25 @@ describe("Upper A", () => {
     expect(prog.segments.filter((s) => s.blockId === "b2" && s.role === "rest").every((s) => "start" in s && s.start === "auto")).toBe(true);
     expect([count("b3", "work"), count("b3", "rest")]).toEqual([3, 2]);
     expect([count("b4", "work"), count("b4", "rest")]).toEqual([8, 0]);
+    expect(prog.blocks.map((b) => prog.segments[b.firstSegment]!.role)).toEqual(["work", "ready", "ready", "ready"]);
   });
 });
 
 describe("block start", () => {
-  it("a timed sets block runs work, rest, work through; only the next block waits for a tap", () => {
+  it("a timed sets block runs work, rest, work through; the next block opens with a 15s get-ready countdown", () => {
     const stance = { kind: "sets", restSeconds: 30, items: [{ exercise: "side-plank", sets: 3, targets: [{ seconds: 40 }] }] };
     const prog = compileProgram(one(stance, { op: "addBlock", block: stance }), LIB);
-    const starts = prog.segments.map((s) => `${s.role}:${"start" in s ? s.start : "-"}`);
-    expect(starts).toEqual([
-      ...["work:auto", "rest:auto", "work:auto", "rest:auto", "work:auto"],
-      ...["work:tap", "rest:auto", "work:auto", "rest:auto", "work:auto"],
+    expect(prog.segments.map((s) => `${s.role}:${s.clock.type === "countdown" ? s.clock.seconds : "-"}`)).toEqual([
+      ...["work:40", "rest:30", "work:40", "rest:30", "work:40"],
+      ...["ready:15", "work:40", "rest:30", "work:40", "rest:30", "work:40"],
     ]);
-    let { s } = run(prog, start(prog, T0), { type: "tick", now: T0 + 3 * 40_000 + 2 * 30_000 + 1_000 });
-    expect(view(prog, s, T0 + 181_000)).toMatchObject({ waitingForTap: true, blockIndex: 1, seconds: 40 });
-    ({ s } = run(prog, s, { type: "tap", now: T0 + 200_000 }, { type: "tick", now: T0 + 210_000 }));
-    expect(view(prog, s, T0 + 210_000)).toMatchObject({ waitingForTap: false, seconds: 30 });
+    const blockOneEnds = T0 + 3 * 40_000 + 2 * 30_000;
+    let { s } = run(prog, start(prog, T0), { type: "tick", now: blockOneEnds + 5_000 });
+    expect(view(prog, s, blockOneEnds + 5_000)).toMatchObject({ current: { role: "ready" }, blockIndex: 1, seconds: 10, waitingForTap: false });
+    ({ s } = run(prog, s, { type: "tick", now: blockOneEnds + 17_000 }));
+    expect(view(prog, s, blockOneEnds + 17_000)).toMatchObject({ current: { role: "work" }, blockIndex: 1, seconds: 38 });
+    ({ s } = run(prog, start(prog, T0), { type: "tick", now: blockOneEnds + 5_000 }, { type: "skip", now: blockOneEnds + 6_000 }));
+    expect(view(prog, s, blockOneEnds + 6_000)).toMatchObject({ current: { role: "work" }, blockIndex: 1, seconds: 40 });
   });
 });
 

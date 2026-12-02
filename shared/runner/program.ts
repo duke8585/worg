@@ -9,7 +9,7 @@
  *   amrap  -> one countdown over the whole block, showing all items, with a tap round counter
  *   free   -> one countdown-to-target or stopwatch, ends on tap
  *   sets   -> work (no clock, ends on tap "done") then rest (countdown, auto), per set; drops and rounds see sets.ts
- * compileProgram makes the first segment of every block after the first wait for a tap to start.
+ * compileProgram opens every block after the first with a 15s "ready" countdown.
  */
 import type { ExerciseId, Library } from "../exercise";
 import type { BlockId } from "../kinds/kind";
@@ -53,7 +53,7 @@ export type Line = {
  *   - no clock: nothing to start and nothing to time out, so it ends on a tap and has no cues;
  *   - stopwatch: never ends by itself;
  *   - countdown: may end on the clock or wait for a tap at zero.
- * `start: "tap"` means the segment waits for a tap before its clock runs (the first segment of a block).
+ * `start: "tap"` means the segment waits for a tap before its clock runs .
  */
 export type Timing =
   | { clock: { type: "none" }; end: "tap"; cues: [] }
@@ -62,7 +62,8 @@ export type Timing =
 
 export type Segment = Timing & {
   blockId: BlockId;
-  role: "work" | "rest";
+  /** ready: the get-ready countdown before a block (compile.ts). */
+  role: "work" | "rest" | "ready";
   /** "Round 2/4", "Minute 5/8", "Set 3/4 · A". */
   heading: string;
   /** One line normally; all items for amrap and for a superset overview. */
