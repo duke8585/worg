@@ -900,17 +900,24 @@ fieldset.chips {
   margin-right: 0.25rem;
 }
 .run-next {
-  margin: 0 0 0.6rem;
-  padding: 0.6rem 0.1rem 0;
+  margin: 0 0 0.8rem;
+  padding: 0.7rem 0.1rem 0;
   border-top: 1px solid color-mix(in srgb, var(--state) 18%, transparent);
-  font-size: 0.9rem;
-  font-weight: 650;
+  font-size: 1.4rem;
+  font-weight: 740;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* The label ("Next", "Next · rest 60s, then") sits small on its own line above the exercise. */
 .run-next .muted {
-  font-weight: 550;
+  display: block;
+  margin-bottom: 0.15rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0;
 }
 .run-controls {
   display: grid;
