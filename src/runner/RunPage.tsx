@@ -3,7 +3,7 @@
  * state machine (shared/runner/player.ts); this file feeds it events (a 200ms tick, taps, buttons), plays the cues it
  * returns and renders `view()`. It knows segments, never block kinds.
  */
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { exerciseLabel, type Library } from "../../shared/exercise";
 import { compileProgram } from "../../shared/runner/compile";
 import { type PlayerEvent, type PlayerState, start, step, view } from "../../shared/runner/player";
@@ -86,6 +86,7 @@ function Runner({ source }: { source: RunSource }) {
   const program = useMemo(() => compileProgram(doc, lib), [doc, lib]);
   const [player, setPlayer] = useState<PlayerState | null>(null);
   const [ended, setEnded] = useState(false);
+  const [menu, setMenu] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   // The interval and the buttons both step the player; the ref keeps them on the same, latest state.
   const ref = useRef<PlayerState | null>(null);
@@ -134,6 +135,12 @@ function Runner({ source }: { source: RunSource }) {
   const rounds = player.rounds[player.index] ?? 0;
   const main = mainAction(seg, paused, v.waitingForTap);
   const nextWork = program.segments.slice(player.index + 1).find((s) => s.role === "work");
+  const inBlock = program.segments.slice(block.firstSegment, block.firstSegment + block.segmentCount);
+  const here = player.index - block.firstSegment;
+  // A rest has the heading "Rest"; the position line names the set it sits in: the next work of the block, else the last.
+  const position = seg.role === "work" ? seg.heading : (inBlock.slice(here + 1).find((s) => s.role === "work") ?? inBlock.slice(0, here).findLast((s) => s.role === "work"))?.heading;
+  // Pause lives in the big button while a clock runs; when the big button does something else, it gets its own icon.
+  const pausable = !paused && !v.waitingForTap && seg.clock.type !== "none" && main.event !== "pause";
 
   return (
     <main className={`runner ${seg.role}${paused ? " paused" : ""}`}>
@@ -148,68 +155,121 @@ function Runner({ source }: { source: RunSource }) {
         >
           ✕
         </button>
-        <span className="small">
-          {block.title} · block {v.blockIndex + 1}/{program.blocks.length}
+        <span className="run-workout">{doc.name}</span>
+        <button type="button" className={`ghost icon${menu ? " on" : ""}`} aria-label="More actions" aria-expanded={menu} onClick={() => setMenu(!menu)}>
+          ⋯
+        </button>
+        {menu && (
+          <div className="run-menu">
+            <button
+              type="button"
+              onClick={() => {
+                setMenu(false);
+                send("skipBlock", player.index);
+              }}
+            >
+              Skip block
+            </button>
+            <button
+              type="button"
+              className="danger-ghost"
+              onClick={() => {
+                setMenu(false);
+                if (confirm("End the workout now?")) setEnded(true);
+              }}
+            >
+              End workout
+            </button>
+          </div>
+        )}
+      </div>
+      <ol className="run-blocks" aria-label={`Block ${v.blockIndex + 1} of ${program.blocks.length}`}>
+        {program.blocks.map((b, k) => (
+          <li
+            key={b.blockId}
+            className={k < v.blockIndex ? "done" : k === v.blockIndex ? "now" : undefined}
+            style={k === v.blockIndex ? { "--f": `${(here / b.segmentCount) * 100}%` } as CSSProperties : undefined}
+          />
+        ))}
+      </ol>
+      <div className="run-pos">
+        <span className="run-pos-block">
+          {block.title} <span className="muted">· block {v.blockIndex + 1}/{program.blocks.length}</span>
         </span>
-        <span className="small muted">{doc.name}</span>
+        {position && <span className="run-pos-step">{position}</span>}
       </div>
       {source.banner && <Banner text={source.banner} />}
-      <progress max={program.segments.length} value={player.index} aria-label="Workout progress" />
 
-      <h2 className="run-heading">{seg.heading}</h2>
-      <div className="run-clock" aria-live="off">
-        <BigClock seg={seg} seconds={v.seconds} waiting={v.waitingForTap} />
+      <div className="run-stage">
+        {paused ? <p className="run-state">Paused</p> : v.waitingForTap ? <p className="run-state rest">{seg.heading} · tap to start</p> : seg.role !== "work" && <p className="run-state rest">{seg.heading}</p>}
+        {seg.role !== "work" ? (
+          <>
+            <BigClock seg={seg} seconds={v.seconds} waiting={v.waitingForTap} />
+            {nextWork && (
+              <div className="run-upnext">
+                <span className="small muted">Up next</span>
+                <span className="run-upnext-name">{nextWork.lines.map((l) => exerciseLabel(lib, l.exercise)).join(", ") || nextWork.heading}</span>
+                {nextWork.lines.length === 1 && nextWork.lines[0]!.target && <span className="muted">{formatTarget(nextWork.lines[0]!.target)}</span>}
+              </div>
+            )}
+          </>
+        ) : seg.lines.length === 1 ? (
+          <>
+            <RunLine line={seg.lines[0]!} lib={lib} seg={seg} seconds={v.seconds} />
+            <BigClock seg={seg} seconds={v.seconds} waiting={v.waitingForTap} />
+          </>
+        ) : (
+          <>
+            <BigClock seg={seg} seconds={v.seconds} waiting={v.waitingForTap} />
+            <ul className="run-lines">
+              {seg.lines.map((l, n) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: a segment's lines never reorder, and one exercise may appear twice
+                <li key={`${l.exercise}-${n}`}>
+                  <span>{exerciseLabel(lib, l.exercise)}</span>
+                  {l.target && <span className="run-target">{formatTarget(l.target)}</span>}
+                </li>
+              ))}
+            </ul>
+            {seg.roundCounter && (
+              <p className="rounds">
+                <b>{rounds}</b> {rounds === 1 ? "round" : "rounds"}
+              </p>
+            )}
+          </>
+        )}
       </div>
-      {paused && <p className="center run-state">Paused</p>}
-      {v.waitingForTap && <p className="center run-state">Tap to start</p>}
 
-      <ul className="run-lines">
-        {seg.lines.map((l, n) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: a segment's lines never reorder, and one exercise may appear twice
-          <RunLine key={`${l.exercise}-${n}`} line={l} lib={lib} seg={seg} seconds={v.seconds} />
-        ))}
-      </ul>
-      {seg.roundCounter && <p className="center rounds">Rounds: {rounds}</p>}
-
-      {nextWork && (
-        <div className="next-up">
-          <span className="small muted">{v.next?.role === "rest" ? `Next: rest ${restLength(v.next)}, then` : "Next"}</span>
-          <span>{nextWork.lines.map((l) => exerciseLabel(lib, l.exercise)).join(", ") || nextWork.heading}</span>
-        </div>
+      {seg.role === "work" && (
+        <p className="run-next">
+          {nextWork ? (
+            <>
+              <span className="muted">{v.next && v.next.role !== "work" ? `Next · ${v.next.heading.toLowerCase()} ${restLength(v.next)}, then` : "Next"}</span>{" "}
+              <span>
+                {nextWork.lines.map((l) => exerciseLabel(lib, l.exercise)).join(", ") || nextWork.heading}
+                {nextWork.lines.length === 1 && nextWork.lines[0]!.target && ` · ${formatTarget(nextWork.lines[0]!.target)}`}
+              </span>
+            </>
+          ) : (
+            <span className="muted">Last one</span>
+          )}
+        </p>
       )}
-      {!nextWork && <div className="next-up small muted">Last one</div>}
 
-      <div className="run-controls">
+      <div className={`run-controls${pausable ? " four" : ""}`}>
+        <button type="button" onClick={() => send("back", player.index)} aria-label="Previous">
+          ⏮
+        </button>
         <button type="button" className="primary run-main" onClick={() => send(main.event, player.index)}>
           {main.label}
         </button>
-        <div className="run-row">
-          <button type="button" onClick={() => send("back", player.index)} aria-label="Previous">
-            ⏮ Back
+        {pausable && (
+          <button type="button" onClick={() => send("pause", player.index)} aria-label="Pause">
+            ⏸
           </button>
-          {main.event !== "pause" && main.event !== "resume" && (
-            <button type="button" onClick={() => send("pause", player.index)} disabled={v.waitingForTap}>
-              ⏸ Pause
-            </button>
-          )}
-          <button type="button" onClick={() => send("skip", player.index)} aria-label="Skip">
-            Skip ⏭
-          </button>
-        </div>
-        <div className="run-row">
-          <button type="button" className="ghost small" onClick={() => send("skipBlock", player.index)}>
-            Skip block
-          </button>
-          <button
-            type="button"
-            className="ghost small"
-            onClick={() => {
-              if (confirm("End the workout now?")) setEnded(true);
-            }}
-          >
-            End workout
-          </button>
-        </div>
+        )}
+        <button type="button" onClick={() => send("skip", player.index)} aria-label="Skip">
+          ⏭
+        </button>
       </div>
     </main>
   );
@@ -228,6 +288,14 @@ function mainAction(seg: Segment, paused: boolean, waiting: boolean): { label: s
 const restLength = (s: Segment): string => (s.clock.type === "countdown" ? `${s.clock.seconds}s` : "");
 
 function BigClock({ seg, seconds, waiting }: { seg: Segment; seconds: number; waiting: boolean }) {
+  return (
+    <div className="run-clock" aria-live="off">
+      <ClockFace seg={seg} seconds={seconds} waiting={waiting} />
+    </div>
+  );
+}
+
+function ClockFace({ seg, seconds, waiting }: { seg: Segment; seconds: number; waiting: boolean }) {
   if (seg.clock.type === "countdown") return <span className={seconds <= 3 && !waiting ? "soon" : undefined}>{clock(seconds)}</span>;
   if (seg.clock.type === "stopwatch")
     return (
@@ -236,9 +304,10 @@ function BigClock({ seg, seconds, waiting }: { seg: Segment; seconds: number; wa
         {seg.clock.targetSeconds !== undefined && <small> / {clock(seg.clock.targetSeconds)}</small>}
       </span>
     );
-  // No clock: a reps set. The target is what matters.
+  // No clock: a reps set. The target is what matters; a long one ("12 @ 22.5kg") steps down so it stays on one line.
   const target = seg.lines[0]?.target;
-  return <span className="reps">{target ? formatTarget(target) : "Go"}</span>;
+  const text = target ? formatTarget(target) : "Go";
+  return <span className={`reps${text.length > 8 ? " long" : ""}`}>{text}</span>;
 }
 
 function RunLine({ line, lib, seg, seconds }: { line: Line; lib: Library; seg: Segment; seconds: number }) {
@@ -252,22 +321,21 @@ function RunLine({ line, lib, seg, seconds }: { line: Line; lib: Library; seg: S
         ? "left"
         : "right"
       : null;
+  const shown = line.drops ? line.drops.map(formatTarget).join(" → ") : line.target && seg.clock.type !== "none" ? formatTarget(line.target) : null;
   return (
-    <li>
-      <span className="run-name">
-        {e?.name ?? line.exercise}
-        {line.leftRight && <span className="lr">L/R</span>}
-        {side && <span className="side">{side === "left" ? "side 1" : "side 2"}</span>}
-      </span>
-      {line.drops ? (
-        <span className="run-target">{line.drops.map(formatTarget).join(" → ")}</span>
-      ) : (
-        line.target && seg.clock.type !== "none" && <span className="run-target">{formatTarget(line.target)}</span>
+    <div className="run-line">
+      <h1 className="run-name">{e?.name ?? line.exercise}</h1>
+      {(shown || line.leftRight) && (
+        <div className="run-chips">
+          {shown && <span className="run-target">{shown}</span>}
+          {line.leftRight && <span className="lr">L/R</span>}
+          {side && <span className="side">{side === "left" ? "side 1" : "side 2"}</span>}
+        </div>
       )}
       {line.chain && line.chain.at !== undefined && (
         <ChainBars targets={line.chain.targets} top={line.chain.top} at={line.chain.at} size="mini" label={`Step ${line.chain.at + 1} of ${line.chain.targets.length}`} />
       )}
-    </li>
+    </div>
   );
 }
 
