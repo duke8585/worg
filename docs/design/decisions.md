@@ -74,7 +74,7 @@ Compatibility rules:
 - Concurrent edits are rare (household + Claude). Optimistic concurrency via a version number on write; on conflict reject and return current state; the app reloads. No merge UI.
 
 ### Running and logging
-- The runner shows the workout and drives timers per kind: interval timer (timed), minute ticks (emom), countdown (amrap), stopwatch/target (free), tap-to-start rest timer (sets). Beeps/vibration like EB. In-session tick-offs are for orientation only and are not persisted.
+- The runner shows the workout and drives timers per kind: interval timer (timed), minute ticks (emom), countdown (amrap), stopwatch/target (free), rest timer (sets). A block runs through on its own (work, rest, work, ...); each block after the first opens with a 15s get-ready countdown that starts it by itself, "Start now" skips it (owner, 2026-12-02). Beeps/vibration like EB. In-session tick-offs are for orientation only and are not persisted.
 - Logging is minimal and optional: one "Done" at the end creates a session `{id, person, workout_id, revision_id, finished_at, comment?}`. No per-set/per-block recording. Claude reads sessions and comments over MCP.
 - Sessions belong to the person who ran them; library and workouts are household-shared.
 - Offline: shell + library + workouts readable offline; a finished session is a queued insert replayed on reconnect. Editing (builder) assumes connectivity.

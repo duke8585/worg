@@ -221,14 +221,14 @@ const chainOf = (mode: "pyramid" | "drop", item: Item, at?: number): NonNullable
   ...(at === undefined ? {} : { at }),
 });
 
-/** A rest. Between sets and rounds it waits for a tap (rack the weights first); between drops it starts by itself. */
-const rest = (block: SetsBlock, heading: string, seconds: number, start: "tap" | "auto"): Segment => ({
+/** A rest inside the block starts by itself; only the block's first segment waits for a tap (compile.ts). */
+const rest = (block: SetsBlock, heading: string, seconds: number): Segment => ({
   blockId: block.id,
   role: "rest",
   heading,
   lines: [],
   clock: { type: "countdown", seconds },
-  start,
+  start: "auto",
   end: "clock",
   cues: countdownCues(seconds, false),
 });
@@ -241,14 +241,14 @@ function compileSets(block: SetsBlock, lib: Library): Segment[] {
     const total = Math.max(...block.items.map((i) => i.sets));
     for (let r = 0; r < total; r++) {
       for (const [n, item] of block.items.entries()) if (item.sets > r) out.push(work(block, lib, `Set ${r + 1}/${total}${letter(n)}`, item, item.targets[0]!));
-      if (r < total - 1 && block.restSeconds > 0) out.push(rest(block, "Rest", block.restSeconds, "tap"));
+      if (r < total - 1 && block.restSeconds > 0) out.push(rest(block, "Rest", block.restSeconds));
     }
     return out;
   }
   const out: Segment[] = [];
   for (let r = 0; r < block.rounds; r++) {
     const round = block.rounds > 1 ? `Round ${r + 1}/${block.rounds} · ` : "";
-    if (r > 0 && block.roundRestSeconds > 0) out.push(rest(block, "Rest between rounds", block.roundRestSeconds, "tap"));
+    if (r > 0 && block.roundRestSeconds > 0) out.push(rest(block, "Rest between rounds", block.roundRestSeconds));
     if (block.mode === "pyramid") {
       // Step k of every item in turn, then the rest between sets; a shorter chain drops out at the end.
       const steps = Math.max(...block.items.map((i) => i.targets.length));
@@ -256,7 +256,7 @@ function compileSets(block: SetsBlock, lib: Library): Segment[] {
         for (const [n, item] of block.items.entries()) {
           if (item.targets.length > k) out.push(work(block, lib, `${round}Set ${k + 1}/${steps}${letter(n)}`, item, item.targets[k]!, { chain: chainOf(block.mode, item, k) }));
         }
-        if (k < steps - 1 && block.restSeconds > 0) out.push(rest(block, "Rest", block.restSeconds, "tap"));
+        if (k < steps - 1 && block.restSeconds > 0) out.push(rest(block, "Rest", block.restSeconds));
       }
       continue;
     }
@@ -269,7 +269,7 @@ function compileSets(block: SetsBlock, lib: Library): Segment[] {
       }
       const drops = item.targets.length - 1;
       for (const [k, target] of item.targets.entries()) {
-        if (k > 0) out.push(rest(block, "Rest", block.restSeconds, "auto"));
+        if (k > 0) out.push(rest(block, "Rest", block.restSeconds));
         out.push(work(block, lib, `${round}${k === 0 ? "Top" : `Drop ${k}/${drops}`}${letter(n)}`, item, target, { chain: chainOf("drop", item, k) }));
       }
     }

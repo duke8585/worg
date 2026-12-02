@@ -661,7 +661,8 @@ fieldset.chips {
     background-color 0.4s var(--ease),
     box-shadow 0.4s var(--ease);
 }
-.runner.rest {
+.runner.rest,
+.runner.ready {
   --state: var(--rest);
   --state-soft: var(--rest-soft);
   --state-bg: var(--rest-bg);
@@ -726,7 +727,8 @@ fieldset.chips {
     color 0.3s var(--ease),
     background-color 0.3s var(--ease);
 }
-.runner.rest .run-heading {
+.runner.rest .run-heading,
+.runner.ready .run-heading {
   text-transform: uppercase;
   letter-spacing: 0.12em;
 }
