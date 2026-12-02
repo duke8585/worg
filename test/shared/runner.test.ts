@@ -87,7 +87,7 @@ describe("compile per kind", () => {
     expect(s[0]).toMatchObject({ heading: "Set 1/3 · A", clock: { type: "none" }, end: "tap", cues: [] });
     expect(s[1]).toMatchObject({ heading: "Set 1/3 · B", clock: { type: "countdown", seconds: 30 }, end: "clock" });
     expect(s[1]!.cues).toContainEqual({ at: 15, sound: "halfway" });
-    expect(s[2]).toMatchObject({ role: "rest", clock: { type: "countdown", seconds: 60 }, start: "tap", end: "clock" });
+    expect(s[2]).toMatchObject({ role: "rest", clock: { type: "countdown", seconds: 60 }, start: "auto", end: "clock" });
   });
   it("sets: pyramid plays one set per step with the chain on the line, drop with no rest is one tap segment", () => {
     const p = segs(one({ preset: "pyramid", restSeconds: 0 }, { op: "addItems", blockId: "b1", exercises: ["push-up"] }));
@@ -103,15 +103,15 @@ describe("compile per kind", () => {
     const s = segs(one({ kind: "sets", mode: "pyramid", rounds: 2, restSeconds: 20, roundRestSeconds: 60, items: [{ exercise: "push-up", ladder: { top: { reps: 3 }, step: 2 } }] }));
     expect(shape(s)).toEqual([
       "Round 1/2 · Set 1/3=push-up",
-      "rest:20:tap",
+      "rest:20:auto",
       "Round 1/2 · Set 2/3=push-up",
-      "rest:20:tap",
+      "rest:20:auto",
       "Round 1/2 · Set 3/3=push-up",
-      "rest:60:tap",
+      "rest:60:auto",
       "Round 2/2 · Set 1/3=push-up",
-      "rest:20:tap",
+      "rest:20:auto",
       "Round 2/2 · Set 2/3=push-up",
-      "rest:20:tap",
+      "rest:20:auto",
       "Round 2/2 · Set 3/3=push-up",
     ]);
     expect(s[6]!.heading).toBe("Round 2/2 · Set 1/3");
@@ -132,19 +132,19 @@ describe("compile per kind", () => {
     expect(shape(s)).toEqual([
       "Set 1/5 · A=push-up",
       "Set 1/5 · B=pull-up",
-      "rest:30:tap",
+      "rest:30:auto",
       "Set 2/5 · A=push-up",
       "Set 2/5 · B=pull-up",
-      "rest:30:tap",
+      "rest:30:auto",
       "Set 3/5 · A=push-up",
       "Set 3/5 · B=pull-up",
-      "rest:30:tap",
+      "rest:30:auto",
       "Set 4/5 · A=push-up",
-      "rest:30:tap",
+      "rest:30:auto",
       "Set 5/5 · A=push-up",
     ]);
   });
-  it("sets: drop with rest between drops plays each drop, the rests start by themselves; rounds rest between", () => {
+  it("sets: drop with rest between drops plays each drop, every rest starts by itself, rounds rest between too", () => {
     const doc = one({ kind: "sets", mode: "drop", restSeconds: 10, rounds: 2, roundRestSeconds: 45, items: [{ exercise: "side-plank", ladder: { top: { seconds: 30 }, step: 10 } }] });
     const s = segs(doc);
     expect(shape(s)).toEqual([
@@ -153,7 +153,7 @@ describe("compile per kind", () => {
       "Round 1/2 · Drop 1/2=side-plank",
       "rest:10:auto",
       "Round 1/2 · Drop 2/2=side-plank",
-      "rest:45:tap",
+      "rest:45:auto",
       "Round 2/2 · Top=side-plank",
       "rest:10:auto",
       "Round 2/2 · Drop 1/2=side-plank",
@@ -195,9 +195,25 @@ describe("Upper A", () => {
     const count = (blockId: string, role: string) => prog.segments.filter((s) => s.blockId === blockId && s.role === role).length;
     expect([count("b1", "work"), count("b1", "rest")]).toEqual([3, 2]);
     expect([count("b2", "work"), count("b2", "rest")]).toEqual([8, 3]);
-    expect(prog.segments.filter((s) => s.blockId === "b2" && s.role === "rest").every((s) => "start" in s && s.start === "tap")).toBe(true);
+    expect(prog.segments.filter((s) => s.blockId === "b2" && s.role === "rest").every((s) => "start" in s && s.start === "auto")).toBe(true);
     expect([count("b3", "work"), count("b3", "rest")]).toEqual([3, 2]);
     expect([count("b4", "work"), count("b4", "rest")]).toEqual([8, 0]);
+  });
+});
+
+describe("block start", () => {
+  it("a timed sets block runs work, rest, work through; only the next block waits for a tap", () => {
+    const stance = { kind: "sets", restSeconds: 30, items: [{ exercise: "side-plank", sets: 3, targets: [{ seconds: 40 }] }] };
+    const prog = compileProgram(one(stance, { op: "addBlock", block: stance }), LIB);
+    const starts = prog.segments.map((s) => `${s.role}:${"start" in s ? s.start : "-"}`);
+    expect(starts).toEqual([
+      ...["work:auto", "rest:auto", "work:auto", "rest:auto", "work:auto"],
+      ...["work:tap", "rest:auto", "work:auto", "rest:auto", "work:auto"],
+    ]);
+    let { s } = run(prog, start(prog, T0), { type: "tick", now: T0 + 3 * 40_000 + 2 * 30_000 + 1_000 });
+    expect(view(prog, s, T0 + 181_000)).toMatchObject({ waitingForTap: true, blockIndex: 1, seconds: 40 });
+    ({ s } = run(prog, s, { type: "tap", now: T0 + 200_000 }, { type: "tick", now: T0 + 210_000 }));
+    expect(view(prog, s, T0 + 210_000)).toMatchObject({ waitingForTap: false, seconds: 30 });
   });
 });
 

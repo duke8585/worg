@@ -161,7 +161,7 @@ function Runner({ source }: { source: RunSource }) {
         <BigClock seg={seg} seconds={v.seconds} waiting={v.waitingForTap} />
       </div>
       {paused && <p className="center run-state">Paused</p>}
-      {v.waitingForTap && <p className="center run-state">Tap to start the rest</p>}
+      {v.waitingForTap && <p className="center run-state">Tap to start</p>}
 
       <ul className="run-lines">
         {seg.lines.map((l, n) => (
@@ -218,7 +218,7 @@ function Runner({ source }: { source: RunSource }) {
 /** The big button does the one thing the moment needs; everything else is in the smaller row. */
 function mainAction(seg: Segment, paused: boolean, waiting: boolean): { label: string; event: EventType } {
   if (paused) return { label: "Resume", event: "resume" };
-  if (waiting) return { label: "Start rest", event: "tap" };
+  if (waiting) return { label: "Start", event: "tap" };
   if (seg.roundCounter) return { label: "+1 round", event: "tap" };
   if (seg.end === "tap") return { label: "Done", event: "tap" };
   return { label: "Pause", event: "pause" };

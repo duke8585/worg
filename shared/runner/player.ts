@@ -9,7 +9,7 @@ import type { Cue, Program, Segment } from "./program";
 
 export type PlayerState = {
   index: number;
-  /** null while waiting for a tap-to-start (rest timers in sets) or before the first start. */
+  /** null while waiting for a tap-to-start (a block's first segment) or before the first start. */
   runningSince: number | null;
   /** ms already elapsed in this segment before the current run (pauses). */
   elapsedBefore: number;
