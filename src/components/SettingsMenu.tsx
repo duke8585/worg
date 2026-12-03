@@ -5,8 +5,8 @@ import { appearance, modes, schemes, setMode, setScheme } from "../lib/theme";
 const modeLabel = { system: "System", light: "Light", dark: "Dark" } as const;
 const schemeLabel = { teal: "Teal", slate: "Slate", sunset: "Sunset", violet: "Violet" } as const;
 
-/** Header popover: light/dark and the color scheme. Each swatch carries its own scheme's tokens via data attributes. */
-export function AppearanceMenu() {
+/** Header settings popover. Today: light/dark and the color scheme; later settings get their own section. Each swatch carries its own scheme's tokens via data attributes. */
+export function SettingsMenu() {
   const { mode, scheme, resolved } = useSignal(appearance);
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -28,34 +28,32 @@ export function AppearanceMenu() {
   }, [open]);
 
   return (
-    <div className="appearance" ref={root}>
+    <div className="settings" ref={root}>
       <button
         type="button"
         className={`header-icon ghost${open ? " on" : ""}`}
-        aria-label="Appearance"
-        title="Appearance"
+        aria-label="Settings"
+        title="Settings"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-          <path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.9 1.8-1.8 0-.5-.2-.9-.5-1.2-.3-.4-.5-.8-.5-1.3 0-1 .8-1.7 1.8-1.7H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8Z" />
-          <circle cx="7.5" cy="11.5" r="1.2" fill="currentColor" stroke="none" />
-          <circle cx="10.5" cy="7.5" r="1.2" fill="currentColor" stroke="none" />
-          <circle cx="15.5" cy="8" r="1.2" fill="currentColor" stroke="none" />
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
         </svg>
       </button>
       {open && (
-        <div className="appearance-menu">
-          <span className="appearance-head">Mode</span>
-          <div className="appearance-modes">
+        <div className="settings-menu">
+          <span className="settings-head">Mode</span>
+          <div className="settings-modes">
             {modes.map((m) => (
               <button key={m} type="button" className={m === mode ? "on" : undefined} aria-pressed={m === mode} onClick={() => setMode(m)}>
                 {modeLabel[m]}
               </button>
             ))}
           </div>
-          <span className="appearance-head">Colors</span>
-          <div className="appearance-schemes">
+          <span className="settings-head">Colors</span>
+          <div className="settings-schemes">
             {schemes.map((s) => (
               <button key={s} type="button" className={s === scheme ? "on" : undefined} aria-pressed={s === scheme} onClick={() => setScheme(s)}>
                 <span className="swatch" data-scheme={s} data-theme={resolved} aria-hidden="true">

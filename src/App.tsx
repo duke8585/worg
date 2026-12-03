@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Link, matchRoute, usePath } from "./lib/router";
 import { useSignal } from "./lib/signal";
 import { BuilderPage } from "./builder/BuilderPage";
-import { AppearanceMenu } from "./components/AppearanceMenu";
+import { SettingsMenu } from "./components/SettingsMenu";
 import { DraftsPage } from "./pages/DraftsPage";
 import { ExerciseList } from "./pages/ExerciseList";
 import { ExercisePage } from "./pages/ExercisePage";
@@ -89,7 +89,7 @@ function Header({ user, section }: { user: string | undefined; section: "workout
       <Link href="/help" className="header-icon help-link" aria-label="Block types help" title="Block types">
         ?
       </Link>
-      <AppearanceMenu />
+      <SettingsMenu />
       <form method="post" action="/logout" className="who small">
         {user && <span title="Logged in as">{user}</span>}
         <button type="submit" className="link" title={user ? `Logged in as ${user}` : undefined}>
