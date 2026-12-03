@@ -17,14 +17,14 @@ const one = (block: object, ...more: unknown[]): WorkoutDoc => {
 const segs = (doc: WorkoutDoc) => compileProgram(doc, LIB).segments;
 
 describe("countdownCues", () => {
-  it("3-2-1 and end, with one halfway beep when asked", () => {
+  it("3-2-1 and end, with a side switch at the half when asked", () => {
     expect(countdownCues(60, false)).toEqual([
       { at: 57, sound: "countdown" },
       { at: 58, sound: "countdown" },
       { at: 59, sound: "countdown" },
       { at: 60, sound: "end" },
     ]);
-    expect(countdownCues(60, true)[0]).toEqual({ at: 30, sound: "halfway" });
+    expect(countdownCues(60, true)[0]).toEqual({ at: 30, sound: "switch" });
     expect(countdownCues(60, true)).toHaveLength(5);
   });
   it("a short countdown keeps only the beeps that fit", () => {
@@ -48,27 +48,26 @@ describe("compile per kind", () => {
     expect(s.map((x) => `${x.role}:${x.clock.type === "countdown" ? x.clock.seconds : "-"}`)).toEqual(["work:40", "rest:20", "work:40", "rest:60", "work:40", "rest:20", "work:40"]);
     expect(s[2]!.heading).toBe("Round 1/2 · 2/2");
     expect(s.every((x) => x.end === "clock" && "start" in x && x.start === "auto")).toBe(true);
-    expect(s[0]!.cues.some((c) => c.sound === "halfway")).toBe(false);
-    expect(s[2]!.cues).toContainEqual({ at: 20, sound: "halfway" });
+    expect(s[0]!.cues.some((c) => c.sound === "switch")).toBe(false);
+    expect(s[2]!.cues).toContainEqual({ at: 20, sound: "switch" });
   });
   it("timed: rest 0 means no rest segments", () => {
     expect(segs(one({ kind: "timed", workSeconds: 30, restSeconds: 0, rounds: 2, items: ["push-up"] }))).toHaveLength(2);
   });
-  it("emom: one countdown per interval cycling items; a timed leftRight target beeps at its half", () => {
+  it("emom: one countdown per interval cycling items; a timed leftRight target switches at its half", () => {
     const doc = one({ kind: "emom", minutes: 4, items: ["pull-up", { exercise: "side-plank", target: { seconds: 40 } }] });
     const s = segs(doc);
     expect(s.map((x) => x.lines[0]!.exercise)).toEqual(["pull-up", "side-plank", "pull-up", "side-plank"]);
     expect(s[1]).toMatchObject({ heading: "Minute 2/4", clock: { type: "countdown", seconds: 60 }, start: "auto", end: "clock" });
-    expect(s[0]!.cues.filter((c) => c.sound === "halfway")).toEqual([]);
-    expect(s[1]!.cues.filter((c) => c.sound === "halfway")).toEqual([{ at: 20, sound: "halfway" }]);
+    expect(s[0]!.cues.filter((c) => c.sound === "switch")).toEqual([]);
+    expect(s[1]!.cues.filter((c) => c.sound === "switch")).toEqual([{ at: 20, sound: "switch" }]);
   });
-  it("amrap: one countdown with all items, a round counter, a halfway cue then 3-2-1 and end", () => {
+  it("amrap: one countdown with all items, a round counter, 3-2-1 and end", () => {
     const s = segs(one({ kind: "amrap", minutes: 12, items: ["push-up", "pull-up"] }));
     expect(s).toHaveLength(1);
     expect(s[0]).toMatchObject({ clock: { type: "countdown", seconds: 720 }, roundCounter: true, end: "clock" });
     expect(s[0]!.lines).toHaveLength(2);
-    expect(s[0]!.cues.map((c) => c.sound)).toEqual(["halfway", "countdown", "countdown", "countdown", "end"]);
-    expect(s[0]!.cues[0]!.at).toBe(360);
+    expect(s[0]!.cues.map((c) => c.sound)).toEqual(["countdown", "countdown", "countdown", "end"]);
   });
   it("sets: reps work ends on tap, timed work counts down the total (never doubled), rest waits for a tap", () => {
     const doc = one(
@@ -86,7 +85,7 @@ describe("compile per kind", () => {
     ]);
     expect(s[0]).toMatchObject({ heading: "Set 1/3 · A", clock: { type: "none" }, end: "tap", cues: [] });
     expect(s[1]).toMatchObject({ heading: "Set 1/3 · B", clock: { type: "countdown", seconds: 30 }, end: "clock" });
-    expect(s[1]!.cues).toContainEqual({ at: 15, sound: "halfway" });
+    expect(s[1]!.cues).toContainEqual({ at: 15, sound: "switch" });
     expect(s[2]).toMatchObject({ role: "rest", clock: { type: "countdown", seconds: 60 }, start: "auto", end: "clock" });
   });
   it("sets: pyramid plays one set per step with the chain on the line, drop with no rest is one tap segment", () => {
@@ -312,6 +311,18 @@ describe("player", () => {
     const { s } = run(p, start(p, T0), { type: "tap", now: T0 + 1000 }, { type: "tap", now: T0 + 2000 });
     expect(s.rounds).toEqual({ 0: 2 });
     expect(s.index).toBe(0);
+  });
+  it("reports a tap that starts or ends a segment, not a counted round or the clock", () => {
+    const reps = { blockId: bid("b1"), role: "work", heading: "", lines: [], clock: { type: "none" }, end: "tap", cues: [] } as Segment;
+    const p = program(reps, cd(60, { role: "rest", start: "tap" } as Partial<Segment>), cd(600, { roundCounter: true }));
+    let r = step(p, start(p, T0), { type: "tap", now: T0 + 5_000 });
+    expect([r.state.index, r.tapped]).toEqual([1, true]);
+    r = step(p, r.state, { type: "tap", now: T0 + 6_000 });
+    expect([r.state.index, r.tapped]).toEqual([1, true]);
+    r = step(p, r.state, { type: "tick", now: T0 + 66_500 });
+    expect([r.state.index, r.tapped]).toEqual([2, false]);
+    r = step(p, r.state, { type: "tap", now: T0 + 67_000 });
+    expect([r.state.rounds, r.tapped]).toEqual([{ 2: 1 }, false]);
   });
   it("pause freezes the clock and resume continues from there", () => {
     const p = program(cd(10));

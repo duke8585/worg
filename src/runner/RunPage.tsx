@@ -16,7 +16,8 @@ import { Link, navigate } from "../lib/router";
 import type { PublishedWorkout, Snapshot } from "../store/snapshot";
 import type { WorkoutDoc } from "../../shared/workout/doc";
 import { DEMO_LIBRARY, demoById, demoDoc } from "../../shared/workout/demos";
-import { playCue, unlockAudio } from "./audio";
+import { signal, unlockAudio } from "./audio";
+import { CuePulse } from "./CuePulse";
 import { useWakeLock } from "./wakeLock";
 
 type EventType = PlayerEvent["type"];
@@ -102,7 +103,8 @@ function Runner({ source }: { source: RunSource }) {
       const caught = step(program, ref.current, { type: "tick", now: t });
       const r = type === "tick" || caught.state.index !== shown ? caught : step(program, caught.state, { type, now: t } as PlayerEvent);
       ref.current = r.state;
-      for (const c of [...(r === caught ? [] : caught.cues), ...r.cues]) playCue(c.sound);
+      for (const c of [...(r === caught ? [] : caught.cues), ...r.cues]) signal(c.sound);
+      if (r.tapped) signal("tap");
       setPlayer(r.state);
       setNow(t);
     },
@@ -144,6 +146,7 @@ function Runner({ source }: { source: RunSource }) {
 
   return (
     <main className={`runner ${seg.role}${paused ? " paused" : ""}`}>
+      <CuePulse anchor=".run-clock > span" />
       <div className="run-top">
         <button
           type="button"
@@ -312,11 +315,11 @@ function ClockFace({ seg, seconds, waiting }: { seg: Segment; seconds: number; w
 
 function RunLine({ line, lib, seg, seconds }: { line: Line; lib: Library; seg: Segment; seconds: number }) {
   const e = lib.get(line.exercise);
-  // leftRight with a countdown: the halfway beep switches sides, so the label flips at that cue's time, not at half the clock
-  // (an EMOM beeps at half the exercise's target). Round-counter segments (amrap) use halfway for pacing only.
-  const switchAt = seg.cues.find((c) => c.sound === "halfway")?.at;
+  // leftRight with a countdown: the label flips at the switch cue's time, not at half the clock (an EMOM switches at half
+  // the exercise's target).
+  const switchAt = seg.cues.find((c) => c.sound === "switch")?.at;
   const side =
-    line.leftRight && seg.clock.type === "countdown" && seg.lines.length === 1 && !seg.roundCounter && switchAt !== undefined
+    line.leftRight && seg.clock.type === "countdown" && seg.lines.length === 1 && switchAt !== undefined
       ? seg.clock.seconds - seconds < switchAt
         ? "left"
         : "right"
@@ -363,7 +366,7 @@ function Overview({ source, program, onStart }: { source: RunSource; program: Pr
       <button type="button" className="primary wide big" onClick={onStart}>
         Start
       </button>
-      <p className="small muted center">Sound on: beeps at the halfway (switch sides), 3-2-1 and the end.</p>
+      <p className="small muted center">Sound on: 3-2-1 before a clock runs out, a long beep when it does, a double beep to switch sides.</p>
     </main>
   );
 }

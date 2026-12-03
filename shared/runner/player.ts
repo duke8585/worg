@@ -30,7 +30,8 @@ export type PlayerEvent =
   | { type: "back"; now: number }
   | { type: "skipBlock"; now: number };
 
-export type Step = { state: PlayerState; cues: Cue[] };
+/** `tapped`: a tap started or ended a segment, the one transition the clock did not announce (the runner pulses, silently). */
+export type Step = { state: PlayerState; cues: Cue[]; tapped: boolean };
 
 export function start(program: Program, now: number): PlayerState {
   return enter(program, { index: 0, runningSince: null, elapsedBefore: 0, firedUpTo: 0, rounds: {}, finished: false }, 0, now, 0);
@@ -73,7 +74,8 @@ export function step(program: Program, state: PlayerState, event: PlayerEvent): 
       }
     }
   })();
-  return { state: next, cues: caught.cues };
+  const tapped = event.type === "tap" && (next.index !== s.index || next.runningSince !== s.runningSince);
+  return { state: next, cues: caught.cues, tapped };
 }
 
 /** What the screen shows: current segment, remaining/elapsed seconds, next segment preview, block progress. */
@@ -121,5 +123,5 @@ function tick(program: Program, state: PlayerState, now: number): Step {
     if (seg.clock.type !== "countdown" || seg.end !== "clock" || elapsed < seg.clock.seconds * 1000) break;
     s = enter(program, s, s.index + 1, now, elapsed - seg.clock.seconds * 1000);
   }
-  return { state: s, cues: cues.filter((c, n) => cues.findIndex((x) => x.sound === c.sound) === n) };
+  return { state: s, cues: cues.filter((c, n) => cues.findIndex((x) => x.sound === c.sound) === n), tapped: false };
 }

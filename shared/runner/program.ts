@@ -24,13 +24,11 @@ export type Clock =
 
 /** `at` is seconds since the segment's clock started. */
 export type Cue =
-  /**
-   * One beep at the half of a countdown (EB's halfway beep). For a leftRight exercise it is the side switch;
-   * for an AMRAP block it is the pacing cue. One sound, the screen label says which.
-   */
-  | { at: number; sound: "halfway" }
-  /** 3-2-1 before a countdown ends. */
+  /** leftRight exercise: switch sides at the half of the work (two small beats). */
+  | { at: number; sound: "switch" }
+  /** 3-2-1 before a countdown ends (one small beat each). */
   | { at: number; sound: "countdown" }
+  /** The clock is done: a countdown ran out or a stopwatch reached its target (one big beat). */
   | { at: number; sound: "end" };
 
 /** One exercise as shown on screen. */
@@ -78,13 +76,10 @@ export type Program = {
   segments: Segment[];
 };
 
-/**
- * Countdown cues for a countdown of `seconds`: 3-2-1 and end, plus one `halfway` beep when `halfway`
- * (leftRight exercises in timed/sets/emom, and every amrap block).
- */
-export function countdownCues(seconds: number, halfway: boolean): Cue[] {
+/** Countdown cues for a countdown of `seconds`: 3-2-1 and end, plus a side `switch` at the half for a leftRight exercise. */
+export function countdownCues(seconds: number, sideSwitch: boolean): Cue[] {
   const beeps: Cue[] = [3, 2, 1].filter((left) => seconds - left > 0).map((left) => ({ at: seconds - left, sound: "countdown" }));
-  const half: Cue[] = halfway && seconds / 2 < (beeps[0]?.at ?? seconds) ? [{ at: seconds / 2, sound: "halfway" }] : [];
+  const half: Cue[] = sideSwitch && seconds / 2 < (beeps[0]?.at ?? seconds) ? [{ at: seconds / 2, sound: "switch" }] : [];
   return [...half, ...beeps, { at: seconds, sound: "end" }];
 }
 

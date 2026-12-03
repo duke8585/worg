@@ -56,7 +56,7 @@ describe("EB preset mapping (pure)", () => {
     for (const s of work) {
       expect(s.clock).toEqual({ type: "countdown", seconds: EB_TIMER.workSeconds });
       const leftRight = ebLib.get(s.lines[0]!.exercise)!.sideMode === "leftRight";
-      expect(s.cues.some((c) => c.sound === "halfway" && c.at === EB_TIMER.workSeconds / 2)).toBe(leftRight);
+      expect(s.cues.some((c) => c.sound === "switch" && c.at === EB_TIMER.workSeconds / 2)).toBe(leftRight);
     }
     // Rests between exercises, none after the last.
     expect(program.segments).toHaveLength(2 * preset.exerciseIds.length - 1);

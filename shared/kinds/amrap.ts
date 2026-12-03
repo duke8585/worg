@@ -28,7 +28,7 @@ export const amrap = defineKind({
   compile(block, lib) {
     if (block.items.length === 0) return [];
     const seconds = block.minutes * 60;
-    // One halfway beep, then 3-2-1 and end (owner decision 2026-11-26). Per-minute ticks could later be an optional block field.
+    // 3-2-1 and end only: the halfway pacing beep was dropped (owner decision 2026-12-03). Per-minute ticks could later be an optional block field.
     return [
       {
         blockId: block.id,
@@ -38,7 +38,7 @@ export const amrap = defineKind({
         clock: { type: "countdown", seconds },
         start: "auto",
         end: "clock",
-        cues: countdownCues(seconds, true),
+        cues: countdownCues(seconds, false),
         roundCounter: true,
       },
     ];

@@ -49,7 +49,9 @@ src/                            SPA (React + idb, like fridge-door)
   builder/useWorkoutDraft.ts *  optimistic applyOps + serialized op batches + conflict reload
   builder/kindEditors.tsx *     per-kind field editors, mapped type over BlockKind (compile error if missing)
   builder/BlockCard.tsx         generic block chrome: drag, add/remove items, filler buttons
-  runner/RunPage.tsx            renders player.view(); beeps/vibration from cues (EB audio code)
+  runner/RunPage.tsx            renders player.view(); turns cues and taps into signals
+  runner/audio.ts               signals: one envelope per signal drives the beep, vibration and the pulse level
+  runner/CuePulse.tsx           radial pulse from the clock, reads audio.ts pulseLevel() each frame
   sw.ts                         service worker: shell cache
 ```
 

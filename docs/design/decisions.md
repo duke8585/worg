@@ -28,14 +28,14 @@ Block kinds (backend):
 - `free`: target duration or open stopwatch, tap done ("10 min handstand practice").
 - `timed`: work/rest intervals x rounds, cycling items A->B->C. Covers tabata and circuits.
 - `emom`: every minute on the minute for N minutes, items alternate per minute.
-- `amrap`: as many rounds as possible in N minutes over a list of items. Sounds: one halfway beep, then 3-2-1 and end. Per-minute ticks may become an optional block field later.
+- `amrap`: as many rounds as possible in N minutes over a list of items. Sounds: 3-2-1 and end (the halfway pacing beep was dropped 2026-12-03). Per-minute ticks may become an optional block field later.
 - `sets`: sets x targets, items cycle A/AB/ABC (supersets), rest timer between sets.
   - `mode`: straight | drop | pyramid (a feature toggle on `sets`). Drop/pyramid are per-set target lists.
   - Ladder model (owner, 2026-11-29, schema v2): Rounds > Sets > Reps. Straight is sets x target with a rest between sets. Pyramid and drop are a chain calculated from a top value and a step (drop: top, top-step, ... while > 0; pyramid: the same mirrored, top in the middle); each pyramid step is one set, a whole drop chain is one set. `rounds` repeats the whole chain, with a rest between rounds. kg is never calculated. Details: rationale.md item 55.
   - Frontend MAY present drop sets and pyramids as their own block types in the builder palette, but they map to `sets` + mode in the backend.
 - Owner priority: model this modularly and future-adaptable; prefer more care now over migration pain later.
 
-Targets: a target is `{reps}` or `{seconds}`, with optional `kg`. A `sets` block can mix "side-plank 3 x 30s" and "db-floor-press 4 x 8 @ 16kg". Durations are always the total across both sides, in every block kind. A leftRight exercise shows L/R next to its name, and the timer beeps once at the half to switch sides (EB behaviour).
+Targets: a target is `{reps}` or `{seconds}`, with optional `kg`. A `sets` block can mix "side-plank 3 x 30s" and "db-floor-press 4 x 8 @ 16kg". Durations are always the total across both sides, in every block kind. A leftRight exercise shows L/R next to its name, and the timer gives a double beep at the half to switch sides.
 
 Worked example (EB preset "Upper A" rebuilt):
 ```
@@ -74,7 +74,8 @@ Compatibility rules:
 - Concurrent edits are rare (household + Claude). Optimistic concurrency via a version number on write; on conflict reject and return current state; the app reloads. No merge UI.
 
 ### Running and logging
-- The runner shows the workout and drives timers per kind: interval timer (timed), minute ticks (emom), countdown (amrap), stopwatch/target (free), rest timer (sets). A block runs through on its own (work, rest, work, ...); each block after the first opens with a 15s get-ready countdown that starts it by itself, "Start now" skips it (owner, 2026-12-02). Beeps/vibration like EB. In-session tick-offs are for orientation only and are not persisted.
+- The runner shows the workout and drives timers per kind: interval timer (timed), minute ticks (emom), countdown (amrap), stopwatch/target (free), rest timer (sets). A block runs through on its own (work, rest, work, ...); each block after the first opens with a 15s get-ready countdown that starts it by itself, "Start now" skips it (owner, 2026-12-02). In-session tick-offs are for orientation only and are not persisted.
+- Signals (owner, 2026-12-03): you hear when to look, the screen says what. One 880 Hz tone, two beat sizes, the same pattern in sound, vibration and a radial pulse from the clock. A small beat for each of 3-2-1; two small beats to switch sides; one big beat (louder, longer) when a clock is done: a countdown ran out, so the next segment starts, or a stopwatch hit its target. The big beat belongs to the segment that ends, so the last one needs no "done" sound. A tap that starts or ends a segment is silent (you did it) but pulses; that `tap` signal is the hook for a sound later. No sound encodes what comes next (rest, next exercise, next block): the stage colour and the screen do. Values: small 0.6 loudness / 0.3s decay, big 1.0 / 0.9s, 0.24s between the switch's two beats (`src/runner/audio.ts`).
 - Logging is minimal and optional: one "Done" at the end creates a session `{id, person, workout_id, revision_id, finished_at, comment?}`. No per-set/per-block recording. Claude reads sessions and comments over MCP.
 - Sessions belong to the person who ran them; library and workouts are household-shared.
 - Offline: shell + library + workouts readable offline; a finished session is a queued insert replayed on reconnect. Editing (builder) assumes connectivity.
