@@ -676,6 +676,31 @@ fieldset.chips {
   --state-soft: color-mix(in srgb, var(--muted) 16%, var(--surface));
   --state-bg: var(--paused-bg);
 }
+/* z-index -1 inside the runner's stacking context (clip-path makes one): over its background, under its content */
+.cue-pulse {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.cue-pulse > i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 150vmax;
+  height: 150vmax;
+  margin: -75vmax 0 0 -75vmax;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--state) 60%, transparent) 0%,
+    color-mix(in srgb, var(--state) 28%, transparent) 22%,
+    transparent 52%
+  );
+  opacity: 0;
+  will-change: scale, opacity;
+}
 .run-top {
   position: relative;
   display: grid;

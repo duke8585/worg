@@ -38,8 +38,8 @@ export const emom = defineKind({
     if (block.items.length === 0) return [];
     return Array.from({ length: block.minutes }, (_, m) => {
       const item = cycle(block.items, m);
-      // The side switch belongs to the work, not the interval: a timed leftRight target beeps at half its seconds.
-      const halfway: Cue[] = isLeftRight(lib, item.exercise) && isTimed(item.target) ? [{ at: item.target.seconds / 2, sound: "halfway" }] : [];
+      // The side switch belongs to the work, not the interval: a timed leftRight target switches at half its seconds.
+      const sideSwitch: Cue[] = isLeftRight(lib, item.exercise) && isTimed(item.target) ? [{ at: item.target.seconds / 2, sound: "switch" }] : [];
       return {
         blockId: block.id,
         role: "work" as const,
@@ -48,7 +48,7 @@ export const emom = defineKind({
         clock: { type: "countdown" as const, seconds: block.intervalSeconds },
         start: "auto" as const,
         end: "clock" as const,
-        cues: [...halfway, ...countdownCues(block.intervalSeconds, false)].sort((a, b) => a.at - b.at),
+        cues: [...sideSwitch, ...countdownCues(block.intervalSeconds, false)].sort((a, b) => a.at - b.at),
       };
     });
   },

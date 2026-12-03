@@ -206,7 +206,7 @@ function describe(mode: SetsMode, i: Prescription): string {
 
 type Item = SetsBlock["items"][number];
 
-/** One work segment: a timed target counts down (halfway beep for leftRight), a reps target waits for a tap. */
+/** One work segment: a timed target counts down (side switch at the half for leftRight), a reps target waits for a tap. */
 function work(block: SetsBlock, lib: Library, heading: string, item: Item, target: Target, extra: Omit<Line, "exercise" | "leftRight" | "target"> = {}): Segment {
   const base = { blockId: block.id, role: "work" as const, heading, lines: [lineOf(lib, item.exercise, { target, ...extra })] };
   return isTimed(target)

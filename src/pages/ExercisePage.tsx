@@ -56,7 +56,7 @@ export function ExercisePage({ id, data }: { id: string; data: Snapshot }) {
         <dt>Intensity</dt>
         <dd>{INTENSITY[e.intensity]}</dd>
         <dt>Sides</dt>
-        <dd>{e.sideMode === "leftRight" ? "Left and right: timed blocks are the total, switch at the halfway beep" : "Both sides at once"}</dd>
+        <dd>{e.sideMode === "leftRight" ? "Left and right: timed blocks are the total, switch at the double beep" : "Both sides at once"}</dd>
         {tags.length > 0 && (
           <>
             <dt>Tags</dt>

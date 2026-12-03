@@ -11,7 +11,7 @@ The dev server runs on **http://localhost:8789** (`vite.config.ts`, strict port)
 3. Seed (in a second terminal, with the dev server running): `npm run seed`. It logs in through the dev login and calls `POST /api/dev/seed`, which imports the exercise-blocks library (141 exercises) and its 8 presets as published workouts. Safe to rerun: existing exercises and workouts are left alone. `npm run seed -- bob` seeds as another LOGINS user.
 4. Log in: open http://localhost:8789, which redirects to `/login`; with `DEV_LOGIN=true` (the `.dev.vars` default) the page shows "Dev: log in as alice" / "bob" buttons. The dev login and the seed route only work on a localhost host.
 
-Then: Workouts -> pick one -> Start workout -> Start. The runner keeps the screen on (Wake Lock where supported) and beeps at the halfway (switch sides), 3-2-1 and the end; at the end, "Mark done" stores a session (optional comment).
+Then: Workouts -> pick one -> Start workout -> Start. The runner keeps the screen on (Wake Lock where supported) and signals in sound, vibration and a pulse: 3-2-1, a long beep when a clock runs out, a double beep to switch sides; at the end, "Mark done" stores a session (optional comment).
 
 Checks: `npm test`, `npm run typecheck`, `npm run build`, `npm run lint`.
 
