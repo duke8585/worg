@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { Link, matchRoute, usePath } from "./lib/router";
 import { useSignal } from "./lib/signal";
-import { theme, toggleTheme } from "./lib/theme";
 import { BuilderPage } from "./builder/BuilderPage";
+import { AppearanceMenu } from "./components/AppearanceMenu";
 import { DraftsPage } from "./pages/DraftsPage";
 import { ExerciseList } from "./pages/ExerciseList";
 import { ExercisePage } from "./pages/ExercisePage";
@@ -70,8 +70,6 @@ export function App() {
 }
 
 function Header({ user, section }: { user: string | undefined; section: "workouts" | "drafts" | "exercises" }) {
-  const mode = useSignal(theme);
-  const themeLabel = mode === "dark" ? "Switch to light mode" : "Switch to dark mode";
   return (
     <header className="app-header">
       <Link href="/" className="brand">
@@ -91,18 +89,7 @@ function Header({ user, section }: { user: string | undefined; section: "workout
       <Link href="/help" className="header-icon help-link" aria-label="Block types help" title="Block types">
         ?
       </Link>
-      <button type="button" className="header-icon ghost" onClick={toggleTheme} aria-label={themeLabel} title={themeLabel}>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-          {mode === "dark" ? (
-            <>
-              <circle cx="12" cy="12" r="4" />
-              <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" />
-            </>
-          ) : (
-            <path d="M20.5 13.1A8.5 8.5 0 0 1 10.9 3.5a8.5 8.5 0 1 0 9.6 9.6Z" />
-          )}
-        </svg>
-      </button>
+      <AppearanceMenu />
       <form method="post" action="/logout" className="who small">
         {user && <span title="Logged in as">{user}</span>}
         <button type="submit" className="link" title={user ? `Logged in as ${user}` : undefined}>
