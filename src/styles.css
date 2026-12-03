@@ -694,9 +694,10 @@ fieldset.chips {
   border-radius: 50%;
   background: radial-gradient(
     circle,
-    color-mix(in srgb, var(--state) 60%, transparent) 0%,
-    color-mix(in srgb, var(--state) 28%, transparent) 22%,
-    transparent 52%
+    color-mix(in srgb, var(--state) 85%, transparent) 0%,
+    color-mix(in srgb, var(--state) 50%, transparent) 28%,
+    color-mix(in srgb, var(--state) 18%, transparent) 52%,
+    transparent 72%
   );
   opacity: 0;
   will-change: scale, opacity;
