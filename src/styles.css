@@ -807,12 +807,13 @@ fieldset.chips {
   grid-template-rows: minmax(min-content, 20dvh) auto minmax(min-content, 1fr);
   gap: 0.9rem;
   padding: 1rem 0;
+  text-align: center;
 }
 .run-above,
 .run-below {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: center;
   gap: 0.9rem;
 }
 .run-above {
@@ -837,7 +838,7 @@ fieldset.chips {
 .run-line {
   display: grid;
   gap: 0.6rem;
-  justify-items: start;
+  justify-items: center;
 }
 .run-name {
   margin: 0;
@@ -850,6 +851,7 @@ fieldset.chips {
 .run-chips {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
   gap: 0.4rem;
 }
@@ -912,6 +914,7 @@ fieldset.chips {
 .run-lines {
   list-style: none;
   display: grid;
+  align-self: stretch;
   gap: 0.4rem;
   margin: 0;
   padding: 0;
