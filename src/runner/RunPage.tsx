@@ -204,42 +204,39 @@ function Runner({ source }: { source: RunSource }) {
       {source.banner && <Banner text={source.banner} />}
 
       <div className="run-stage">
-        {paused ? <p className="run-state">Paused</p> : v.waitingForTap ? <p className="run-state rest">{seg.heading} · tap to start</p> : seg.role !== "work" && <p className="run-state rest">{seg.heading}</p>}
-        {seg.role !== "work" ? (
-          <>
-            <BigClock seg={seg} seconds={v.seconds} waiting={v.waitingForTap} />
-            {nextWork && (
-              <div className="run-upnext">
-                <span className="small muted">Up next</span>
-                <span className="run-upnext-name">{nextWork.lines.map((l) => exerciseLabel(lib, l.exercise)).join(", ") || nextWork.heading}</span>
-                {nextWork.lines.length === 1 && nextWork.lines[0]!.target && <span className="muted">{formatTarget(nextWork.lines[0]!.target)}</span>}
-              </div>
-            )}
-          </>
-        ) : seg.lines.length === 1 ? (
-          <>
-            <RunLine line={seg.lines[0]!} lib={lib} seg={seg} seconds={v.seconds} />
-            <BigClock seg={seg} seconds={v.seconds} waiting={v.waitingForTap} />
-          </>
-        ) : (
-          <>
-            <BigClock seg={seg} seconds={v.seconds} waiting={v.waitingForTap} />
-            <ul className="run-lines">
-              {seg.lines.map((l, n) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: a segment's lines never reorder, and one exercise may appear twice
-                <li key={`${l.exercise}-${n}`}>
-                  <span>{exerciseLabel(lib, l.exercise)}</span>
-                  {l.target && <span className="run-target">{formatTarget(l.target)}</span>}
-                </li>
-              ))}
-            </ul>
-            {seg.roundCounter && (
-              <p className="rounds">
-                <b>{rounds}</b> {rounds === 1 ? "round" : "rounds"}
-              </p>
-            )}
-          </>
-        )}
+        <div className="run-above">
+          {paused ? <p className="run-state">Paused</p> : v.waitingForTap ? <p className="run-state rest">{seg.heading} · tap to start</p> : seg.role !== "work" && <p className="run-state rest">{seg.heading}</p>}
+          {seg.role === "work" && seg.lines.length === 1 && <RunLine line={seg.lines[0]!} lib={lib} seg={seg} seconds={v.seconds} />}
+        </div>
+        <BigClock seg={seg} seconds={v.seconds} waiting={v.waitingForTap} />
+        <div className="run-below">
+          {seg.role !== "work"
+            ? nextWork && (
+                <div className="run-upnext">
+                  <span className="small muted">Up next</span>
+                  <span className="run-upnext-name">{nextWork.lines.map((l) => exerciseLabel(lib, l.exercise)).join(", ") || nextWork.heading}</span>
+                  {nextWork.lines.length === 1 && nextWork.lines[0]!.target && <span className="muted">{formatTarget(nextWork.lines[0]!.target)}</span>}
+                </div>
+              )
+            : seg.lines.length > 1 && (
+                <>
+                  <ul className="run-lines">
+                    {seg.lines.map((l, n) => (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: a segment's lines never reorder, and one exercise may appear twice
+                      <li key={`${l.exercise}-${n}`}>
+                        <span>{exerciseLabel(lib, l.exercise)}</span>
+                        {l.target && <span className="run-target">{formatTarget(l.target)}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                  {seg.roundCounter && (
+                    <p className="rounds">
+                      <b>{rounds}</b> {rounds === 1 ? "round" : "rounds"}
+                    </p>
+                  )}
+                </>
+              )}
+        </div>
       </div>
 
       {seg.role === "work" && (

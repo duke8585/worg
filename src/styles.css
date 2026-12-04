@@ -799,13 +799,24 @@ fieldset.chips {
   font-variant-numeric: tabular-nums;
   color: var(--state);
 }
+/* The clock hangs a fixed distance below the top bar, so it does not jump between work, rest and multi-line steps.
+   A split of the stage would not do: the "Next" line under the stage exists only during work and changes its height. */
 .run-stage {
   flex: 1;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
+  display: grid;
+  grid-template-rows: minmax(min-content, 20dvh) auto minmax(min-content, 1fr);
   gap: 0.9rem;
   padding: 1rem 0;
+}
+.run-above,
+.run-below {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.9rem;
+}
+.run-above {
+  justify-content: flex-end;
 }
 .run-state {
   width: fit-content;
@@ -1021,7 +1032,9 @@ fieldset.chips {
   }
 }
 @media (max-height: 700px) {
-  .run-stage {
+  .run-stage,
+  .run-above,
+  .run-below {
     gap: 0.5rem;
   }
   .run-clock {
