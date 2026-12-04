@@ -86,7 +86,6 @@ function SetsFields(props: KindEditorProps<"sets">): ReactNode {
         value={block.restSeconds}
         min={0}
         max={600}
-        step={block.mode === "drop" ? 5 : 15}
         stepper
         onCommit={(n) => n !== undefined && update(props, { restSeconds: n })}
       />
@@ -101,7 +100,6 @@ function SetsFields(props: KindEditorProps<"sets">): ReactNode {
           value={block.roundRestSeconds}
           min={0}
           max={600}
-          step={15}
           stepper
           onCommit={(n) => n !== undefined && update(props, { roundRestSeconds: n })}
         />
@@ -152,8 +150,8 @@ export const KIND_EDITORS: { [K in BlockKind]: KindEditor<K> } = {
       const b = props.block;
       return (
         <Row>
-          <NumberField label="Work" unit="s" value={b.workSeconds} min={5} max={3600} step={5} stepper onCommit={(n) => n !== undefined && update(props, { workSeconds: n })} />
-          <NumberField label="Rest" unit="s" value={b.restSeconds} min={0} max={600} step={5} stepper onCommit={(n) => n !== undefined && update(props, { restSeconds: n })} />
+          <NumberField label="Work" unit="s" value={b.workSeconds} min={5} max={3600} stepper onCommit={(n) => n !== undefined && update(props, { workSeconds: n })} />
+          <NumberField label="Rest" unit="s" value={b.restSeconds} min={0} max={600} stepper onCommit={(n) => n !== undefined && update(props, { restSeconds: n })} />
           <NumberField label="Rounds" value={b.rounds} min={1} max={50} stepper onCommit={(n) => n !== undefined && update(props, { rounds: n })} />
           <NumberField
             label="Between rounds"
@@ -163,7 +161,6 @@ export const KIND_EDITORS: { [K in BlockKind]: KindEditor<K> } = {
             value={b.roundRestSeconds}
             min={0}
             max={600}
-            step={15}
             onCommit={(n) => (n === undefined ? clearField(props, "roundRestSeconds") : update(props, { roundRestSeconds: n }))}
           />
         </Row>
@@ -175,7 +172,7 @@ export const KIND_EDITORS: { [K in BlockKind]: KindEditor<K> } = {
     Fields: (props) => (
       <Row>
         <NumberField label="Minutes" value={props.block.minutes} min={1} max={60} stepper onCommit={(n) => n !== undefined && update(props, { minutes: n })} />
-        <NumberField label="Every" unit="s" value={props.block.intervalSeconds} min={15} max={600} step={15} stepper onCommit={(n) => n !== undefined && update(props, { intervalSeconds: n })} />
+        <NumberField label="Every" unit="s" value={props.block.intervalSeconds} min={15} max={600} stepper onCommit={(n) => n !== undefined && update(props, { intervalSeconds: n })} />
       </Row>
     ),
     ItemPrescription: ItemTarget,
