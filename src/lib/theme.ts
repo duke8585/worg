@@ -1,31 +1,58 @@
 import { signal } from "./signal";
 
-/** Light/dark like fridge-door: follows the system until the user picks one. */
-type Theme = "light" | "dark";
-const storageKey = "worg-theme";
-const system = window.matchMedia("(prefers-color-scheme: dark)");
-let preference: Theme | undefined;
-try {
-  const saved = localStorage.getItem(storageKey);
-  if (saved === "light" || saved === "dark") preference = saved;
-} catch {
-  // Storage can be unavailable in private browsing.
-}
+/** Two independent choices: the color scheme, and light/dark (which follows the system unless the user picks one). */
+export const modes = ["system", "light", "dark"] as const;
+export type Mode = (typeof modes)[number];
+export const schemes = ["teal", "slate", "sunset", "violet"] as const;
+export type Scheme = (typeof schemes)[number];
+export type Appearance = { mode: Mode; scheme: Scheme; resolved: "light" | "dark" };
 
-export const theme = signal<Theme>(preference ?? (system.matches ? "dark" : "light"));
-const apply = (value: Theme): void => {
-  document.documentElement.dataset.theme = value;
-  theme.set(value);
+const modeKey = "worg-theme";
+const schemeKey = "worg-scheme";
+const system = window.matchMedia("(prefers-color-scheme: dark)");
+
+const read = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    // Storage can be unavailable in private browsing.
+    return null;
+  }
 };
-apply(theme.get());
-system.addEventListener("change", () => {
-  if (preference === undefined) apply(system.matches ? "dark" : "light");
+const write = (key: string, value: string | undefined): void => {
+  try {
+    if (value === undefined) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {}
+};
+
+const savedMode = read(modeKey);
+const savedScheme = read(schemeKey);
+const resolve = (mode: Mode) => (mode === "system" ? (system.matches ? "dark" : "light") : mode);
+const initialMode: Mode = savedMode === "light" || savedMode === "dark" ? savedMode : "system";
+export const appearance = signal<Appearance>({
+  mode: initialMode,
+  scheme: schemes.find((s) => s === savedScheme) ?? "teal",
+  resolved: resolve(initialMode),
 });
 
-export function toggleTheme(): void {
-  preference = theme.get() === "dark" ? "light" : "dark";
-  apply(preference);
-  try {
-    localStorage.setItem(storageKey, preference);
-  } catch {}
+const apply = ({ mode, scheme }: Omit<Appearance, "resolved">): void => {
+  const root = document.documentElement;
+  const resolved = resolve(mode);
+  root.dataset.theme = resolved;
+  root.dataset.scheme = scheme;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", getComputedStyle(root).getPropertyValue("--bg").trim());
+  appearance.set({ mode, scheme, resolved });
+};
+apply(appearance.get());
+system.addEventListener("change", () => apply(appearance.get()));
+
+export function setMode(mode: Mode): void {
+  write(modeKey, mode === "system" ? undefined : mode);
+  apply({ ...appearance.get(), mode });
+}
+
+export function setScheme(scheme: Scheme): void {
+  write(schemeKey, scheme);
+  apply({ ...appearance.get(), scheme });
 }

@@ -1,73 +1,17 @@
-/* worg: pastel teal / mint theme. Light is the default; theme.ts sets data-theme on <html>. */
+@import "./palettes.css";
+
+/* worg: color tokens live in palettes.css, one block per scheme and mode. */
 :root {
-  --bg: #eef8f5;
-  --bg-glow: #d4f1e8;
-  --surface: #ffffff;
-  --surface-2: #f5fbf9;
   --card: var(--surface);
-  --fg: #0e2a2b;
-  --muted: #557370;
-  --line: #d3e8e3;
-  --line-strong: #b5d8d0;
-  --accent: #0f7c6e;
-  --accent-hover: #0b6a5e;
-  --accent-strong: #0b6b5f;
-  --accent-soft: #d5f2ea;
-  --accent-ink: #ffffff;
-  --rest: #2a6aa8;
-  --rest-hover: #23598e;
-  --rest-soft: #e1eefb;
-  --ok: #13795b;
-  --warn: #a35a00;
-  --err: #c43d3d;
-  --work-bg: #e3f6f0;
-  --rest-bg: #e8f2fc;
-  --paused-bg: #eef1f1;
-  --ring: #0f7c6e66;
-  --pop-bg: #10292b;
-  --pop-fg: #eef8f5;
-  --shadow-sm: 0 1px 2px #0e2a2b0d, 0 1px 3px #0e2a2b0f;
-  --shadow-md: 0 2px 4px #0e2a2b0a, 0 8px 24px #0e2a2b14;
   --radius: 16px;
   --radius-sm: 12px;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
-  color-scheme: light;
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   font-size: 16px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
-}
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #0b1c1f;
-  --bg-glow: #0f2f2e;
-  --surface: #11292c;
-  --surface-2: #0f2326;
-  --fg: #e2f3ef;
-  --muted: #93b3ae;
-  --line: #1f3d3e;
-  --line-strong: #2b5352;
-  --accent: #5fd4bf;
-  --accent-hover: #7fe0ce;
-  --accent-strong: #6fe0cb;
-  --accent-soft: #12403a;
-  --accent-ink: #04231e;
-  --rest: #8cc4f5;
-  --rest-hover: #a8d3f8;
-  --rest-soft: #12304a;
-  --ok: #5ed6a3;
-  --warn: #f0b45a;
-  --err: #ff8a80;
-  --work-bg: #0c2a28;
-  --rest-bg: #0d2236;
-  --paused-bg: #151e20;
-  --ring: #5fd4bf80;
-  --pop-bg: #213f42;
-  --pop-fg: #eef8f5;
-  --shadow-sm: 0 1px 2px #0006;
-  --shadow-md: 0 2px 4px #0005, 0 8px 24px #0006;
 }
 * {
   box-sizing: border-box;
@@ -355,6 +299,72 @@ button:disabled {
 .header-icon svg {
   width: 1.25rem;
   height: 1.25rem;
+}
+.settings {
+  position: relative;
+}
+.settings-menu {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  right: 0;
+  z-index: 20;
+  display: grid;
+  gap: 0.4rem;
+  width: 15rem;
+  padding: 0.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-md);
+}
+.settings-head {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+.settings-modes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.25rem;
+  margin-bottom: 0.35rem;
+}
+.settings-schemes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.25rem;
+}
+.settings-menu button {
+  min-height: 2.5rem;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.9rem;
+  box-shadow: none;
+}
+.settings-schemes button {
+  justify-content: flex-start;
+  gap: 0.5rem;
+}
+.settings-menu button.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.swatch {
+  display: inline-flex;
+  flex: none;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+}
+.swatch > i {
+  width: 0.7rem;
+  height: 1.1rem;
+}
+.swatch > .work {
+  background: var(--accent);
+}
+.swatch > .rest {
+  background: var(--rest);
 }
 .who {
   display: inline-flex;
@@ -694,9 +704,10 @@ fieldset.chips {
   border-radius: 50%;
   background: radial-gradient(
     circle,
-    color-mix(in srgb, var(--state) 60%, transparent) 0%,
-    color-mix(in srgb, var(--state) 28%, transparent) 22%,
-    transparent 52%
+    color-mix(in srgb, var(--state) 85%, transparent) 0%,
+    color-mix(in srgb, var(--state) 50%, transparent) 28%,
+    color-mix(in srgb, var(--state) 18%, transparent) 52%,
+    transparent 72%
   );
   opacity: 0;
   will-change: scale, opacity;
@@ -788,13 +799,24 @@ fieldset.chips {
   font-variant-numeric: tabular-nums;
   color: var(--state);
 }
+/* The clock hangs a fixed distance below the top bar, so it does not jump between work, rest and multi-line steps.
+   A split of the stage would not do: the "Next" line under the stage exists only during work and changes its height. */
 .run-stage {
   flex: 1;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
+  display: grid;
+  grid-template-rows: minmax(min-content, 20dvh) auto minmax(min-content, 1fr);
   gap: 0.9rem;
   padding: 1rem 0;
+}
+.run-above,
+.run-below {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.9rem;
+}
+.run-above {
+  justify-content: flex-end;
 }
 .run-state {
   width: fit-content;
@@ -1010,7 +1032,9 @@ fieldset.chips {
   }
 }
 @media (max-height: 700px) {
-  .run-stage {
+  .run-stage,
+  .run-above,
+  .run-below {
     gap: 0.5rem;
   }
   .run-clock {

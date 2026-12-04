@@ -21,7 +21,7 @@ export function CuePulse({ anchor }: { anchor: string }) {
       const box = document.querySelector(anchor)?.getBoundingClientRect();
       if (box) el.style.translate = `${box.left + box.width / 2}px ${box.top + box.height / 2}px`;
       el.style.opacity = String(level);
-      el.style.scale = still.matches ? "1" : String(0.25 + 0.75 * level);
+      el.style.scale = still.matches ? "1" : String(0.35 + 0.85 * level);
     };
     frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
