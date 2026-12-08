@@ -8,6 +8,7 @@ import { exerciseLabel, type Library } from "../../shared/exercise";
 import { type Block, blockFacets, kindLabel, PALETTE } from "../../shared/kinds/registry";
 import type { EditOp } from "../../shared/workout/ops";
 import type { DragState } from "./drag";
+import { Cue, ShortsLink } from "../components/ExerciseHint";
 import { TextField } from "./fields";
 import { editorFor } from "./kindEditors";
 
@@ -168,7 +169,9 @@ export function BlockCard({
                   {e?.name ?? item.exercise}
                   {e?.sideMode === "leftRight" && <span className="lr">L/R</span>}
                   {e?.archivedAt && <span className="archived-tag">archived</span>}
+                  <Cue exercise={e} clamp />
                 </span>
+                <ShortsLink name={e?.name ?? item.exercise} />
                 <button type="button" className={`ghost icon more${open ? " on" : ""}`} aria-expanded={open} aria-label={`Options for ${e?.name ?? item.exercise}`} onClick={() => setOpenItem(open ? null : item.id)}>
                   <Dots />
                 </button>

@@ -18,6 +18,7 @@ type ExerciseRow = {
   notes: string | null;
   links_json: string;
   video_url: string | null;
+  cue: string | null;
   updated_at: string;
   archived_at: string | null;
 };
@@ -35,6 +36,7 @@ const toExercise = (r: ExerciseRow): Exercise => ({
   ...(r.notes === null ? {} : { notes: r.notes }),
   links: JSON.parse(r.links_json),
   ...(r.video_url === null ? {} : { videoUrl: r.video_url }),
+  ...(r.cue === null ? {} : { cue: r.cue }),
   updatedAt: r.updated_at,
   archivedAt: r.archived_at,
 });
@@ -79,6 +81,7 @@ const columns = (e: ExerciseInput) => [
   e.notes ?? null,
   JSON.stringify(e.links),
   e.videoUrl ?? null,
+  e.cue ?? null,
 ];
 
 /** A new exercise; its id is the slug of its name, made unique. */
@@ -91,7 +94,7 @@ export async function createExercise(db: D1Database, input: ExerciseInput, user:
       await db
         .prepare(
           `INSERT INTO exercises (id, name, groups_json, tags_json, equipment_json, intensity, side_mode, description, notes, links_json, video_url,
-             created_at, updated_at, updated_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, ?13)`,
+             cue, created_at, updated_at, updated_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14)`,
         )
         .bind(id, ...columns(input), now, user)
         .run();
@@ -112,7 +115,7 @@ export async function replaceExercise(db: D1Database, id: string, expectedUpdate
   const res = await db
     .prepare(
       `UPDATE exercises SET name = ?3, groups_json = ?4, tags_json = ?5, equipment_json = ?6, intensity = ?7, side_mode = ?8, description = ?9,
-         notes = ?10, links_json = ?11, video_url = ?12, updated_at = ?13, updated_by = ?14 WHERE id = ?1 AND updated_at = ?2`,
+         notes = ?10, links_json = ?11, video_url = ?12, cue = ?13, updated_at = ?14, updated_by = ?15 WHERE id = ?1 AND updated_at = ?2`,
     )
     .bind(id, expectedUpdatedAt, ...columns(input), after(now, expectedUpdatedAt), user)
     .run();
@@ -156,7 +159,7 @@ export async function insertExercisesKeepingIds(db: D1Database, rows: readonly {
       db
         .prepare(
           `INSERT INTO exercises (id, name, groups_json, tags_json, equipment_json, intensity, side_mode, description, notes, links_json, video_url,
-             created_at, updated_at, updated_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, ?13) ON CONFLICT(id) DO NOTHING`,
+             cue, created_at, updated_at, updated_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14) ON CONFLICT(id) DO NOTHING`,
         )
         .bind(id, ...columns(input), now, user),
     ),

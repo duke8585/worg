@@ -62,6 +62,15 @@ describe("exercises", () => {
     expect((await createExercise(db, input(), "bob", NOW)).id).toBe("goblet-squat-2");
   });
 
+  it("keeps the form cue through create and replace, and a replace without it clears it", async () => {
+    const a = await createExercise(db, input({ cue: "Elbows tucked, chest up." }), "alice", NOW);
+    expect((await getExercise(db, a.id))?.cue).toBe("Elbows tucked, chest up.");
+    const r = await replaceExercise(db, a.id, a.updatedAt, input({ cue: "Sit back, knees out." }), "bob", NOW);
+    expect(r).toMatchObject({ ok: true, exercise: { cue: "Sit back, knees out." } });
+    const cleared = r.ok ? await replaceExercise(db, a.id, r.exercise.updatedAt, input(), "bob", NOW) : r;
+    expect(cleared.ok && "cue" in cleared.exercise).toBe(false);
+  });
+
   it("replaces only with the updated_at that was read", async () => {
     const a = await createExercise(db, input(), "alice", NOW);
     const r = await replaceExercise(db, a.id, a.updatedAt, input({ name: "Goblet squat (heavy)" }), "bob", NOW);

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ExerciseId } from "../../shared/exercise";
+import { type ExerciseId, shortsSearchUrl } from "../../shared/exercise";
 import { ConfirmAction } from "../components/ConfirmAction";
 import { groupLabel, visibleTags } from "../lib/format";
 import { Link } from "../lib/router";
@@ -23,7 +23,6 @@ export function ExercisePage({ id, data }: { id: string; data: Snapshot }) {
     setError(null);
     setError(await setExerciseArchived(e.id, archived));
   };
-  const video = e.videoUrl ?? `https://www.youtube.com/results?search_query=${encodeURIComponent(`${e.name} exercise`)}`;
   return (
     <>
       <p className="small">
@@ -64,12 +63,21 @@ export function ExercisePage({ id, data }: { id: string; data: Snapshot }) {
           </>
         )}
       </dl>
+      {e.cue && <p className="muted">{e.cue}</p>}
       {e.description && <p>{e.description}</p>}
       {e.notes && <p className="notes">{e.notes}</p>}
       <p>
-        <a href={video} target="_blank" rel="noopener noreferrer">
-          {e.videoUrl ? "Watch video" : "Search a video"} ↗
+        <a href={shortsSearchUrl(e.name)} target="_blank" rel="noopener noreferrer">
+          Video shorts ↗
         </a>
+        {e.videoUrl && (
+          <>
+            {" · "}
+            <a href={e.videoUrl} target="_blank" rel="noopener noreferrer">
+              Watch video ↗
+            </a>
+          </>
+        )}
         {e.links.map((l) => (
           <span key={l.url}>
             {" · "}
