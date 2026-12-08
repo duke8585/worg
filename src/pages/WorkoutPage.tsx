@@ -4,6 +4,7 @@ import { exerciseLabel } from "../../shared/exercise";
 import { kindLabel, summarizeBlock } from "../../shared/kinds/registry";
 import { type WorkoutView, workoutApi, type WriteOutcome } from "../builder/workoutApi";
 import { ConfirmAction } from "../components/ConfirmAction";
+import { Cue, ShortsLink } from "../components/ExerciseHint";
 import { duration } from "../lib/format";
 import { Link } from "../lib/router";
 import { loadSnapshot, type PublishedWorkout, type Snapshot } from "../store/snapshot";
@@ -127,7 +128,11 @@ export function WorkoutPage({ id, data }: { id: string; data: Snapshot }) {
               <ul className="items">
                 {b.items.map((item, n) => (
                   <li key={item.id}>
-                    <Link href={`/exercises/${encodeURIComponent(item.exercise)}`}>{lines[n] ?? exerciseLabel(lib, item.exercise)}</Link>
+                    <span className="ex-name">
+                      <Link href={`/exercises/${encodeURIComponent(item.exercise)}`}>{lines[n] ?? exerciseLabel(lib, item.exercise)}</Link>{" "}
+                      <ShortsLink name={lib.get(item.exercise)?.name ?? item.exercise} />
+                    </span>
+                    <Cue exercise={lib.get(item.exercise)} clamp />
                   </li>
                 ))}
               </ul>

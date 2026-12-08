@@ -1,15 +1,21 @@
 /**
  * Worker tests run the worker code in node against Miniflare's D1 and KV (workerd's own implementations, reached
- * through Miniflare's proxies), with migrations/0001_init.sql applied. Same approach as d1Spike.test.ts.
+ * through Miniflare's proxies), with every file in migrations/ applied in order. Same approach as d1Spike.test.ts.
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import type { Library } from "../../shared/exercise";
 import { signSession, type User } from "../../worker/session";
 
+const MIGRATIONS = resolve(import.meta.dirname, "../../migrations");
+
 export const migrationStatements = (): string[] =>
-  readFileSync(resolve(import.meta.dirname, "../../migrations/0001_init.sql"), "utf8")
+  readdirSync(MIGRATIONS)
+    .filter((f) => f.endsWith(".sql"))
+    .sort()
+    .map((f) => readFileSync(resolve(MIGRATIONS, f), "utf8"))
+    .join(";\n")
     .replace(/--.*$/gm, "")
     .split(";")
     .map((s) => s.trim())

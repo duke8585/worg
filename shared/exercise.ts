@@ -64,6 +64,7 @@ export const ExerciseInputSchema = z.object({
   equipment: z.array(EquipmentSchema).default([]),
   intensity: IntensitySchema.default("work"),
   sideMode: SideModeSchema.default("single"),
+  cue: z.string().trim().max(300).describe("A short form cue, ideally one line, shown in small type under the name while the exercise runs.").optional(),
   description: z.string().max(2000).optional(),
   notes: z.string().max(4000).optional(),
   links: z.array(z.object({ label: z.string().max(80), url: z.url() })).max(10).default([]),
@@ -83,6 +84,9 @@ export type Exercise = ExerciseInput & {
 export type Library = ReadonlyMap<ExerciseId, Exercise>;
 
 export const libraryOf = (exercises: readonly Exercise[]): Library => new Map(exercises.map((e) => [e.id, e]));
+
+/** YouTube search for the exercise, filtered to Shorts. `sp` is the value YouTube's own "Shorts" filter button links to. */
+export const shortsSearchUrl = (name: string): string => `https://www.youtube.com/results?search_query=${encodeURIComponent(name)}&sp=EgIQCQ%253D%253D`;
 
 /** How an exercise reads in summaries and markdown: its name, "L/R" for leftRight, "(archived)", or the bare id when unknown. */
 export function exerciseLabel(lib: Library, id: ExerciseId): string {

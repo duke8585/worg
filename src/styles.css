@@ -2380,3 +2380,81 @@ fieldset.chips {
   background: color-mix(in srgb, var(--warn) 12%, var(--surface));
   border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
 }
+
+/* Exercise form cue and the video-shorts link (components/ExerciseHint.tsx). */
+.cue {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 1.35;
+  color: var(--muted);
+}
+.cue.clamp {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.shorts {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2rem;
+  min-height: 2rem;
+  vertical-align: middle;
+  color: var(--muted);
+  flex: none;
+}
+.shorts:hover {
+  color: var(--fg);
+}
+.shorts svg {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+.shorts rect {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+}
+.shorts path {
+  fill: currentColor;
+}
+.ex-list {
+  list-style: none;
+  margin: 0.2rem 0 0;
+  padding: 0;
+}
+.blocks,
+.bblocks,
+.run-lines {
+  grid-template-columns: minmax(0, 1fr);
+}
+.ex-name {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  font-size: 0.95rem;
+}
+.ex-list .ex-name {
+  font-weight: 550;
+}
+.run-cue {
+  margin: -0.2rem 0 0;
+  max-width: 34rem;
+  text-align: center;
+}
+.run-cue .cue {
+  display: inline;
+  font-size: 0.9rem;
+}
+.run-lines-name {
+  min-width: 0;
+}
+.run-lines-name .shorts {
+  min-width: 1.6rem;
+  min-height: 1.6rem;
+}
+.run-upnext .cue {
+  max-width: 34rem;
+}

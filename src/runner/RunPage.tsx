@@ -10,6 +10,7 @@ import { type PlayerEvent, type PlayerState, start, step, view } from "../../sha
 import type { Line, Program, Segment } from "../../shared/runner/program";
 import { formatTarget } from "../../shared/target";
 import { ChainBars } from "../components/ChainBars";
+import { Cue, ShortsLink } from "../components/ExerciseHint";
 import { api } from "../lib/api";
 import { clock } from "../lib/format";
 import { Link, navigate } from "../lib/router";
@@ -216,6 +217,7 @@ function Runner({ source }: { source: RunSource }) {
                   <span className="small muted">Up next</span>
                   <span className="run-upnext-name">{nextWork.lines.map((l) => exerciseLabel(lib, l.exercise)).join(", ") || nextWork.heading}</span>
                   {nextWork.lines.length === 1 && nextWork.lines[0]!.target && <span className="muted">{formatTarget(nextWork.lines[0]!.target)}</span>}
+                  {nextWork.lines.length === 1 && <Cue exercise={lib.get(nextWork.lines[0]!.exercise)} />}
                 </div>
               )
             : seg.lines.length > 1 && (
@@ -224,7 +226,10 @@ function Runner({ source }: { source: RunSource }) {
                     {seg.lines.map((l, n) => (
                       // biome-ignore lint/suspicious/noArrayIndexKey: a segment's lines never reorder, and one exercise may appear twice
                       <li key={`${l.exercise}-${n}`}>
-                        <span>{exerciseLabel(lib, l.exercise)}</span>
+                        <span className="run-lines-name">
+                          {exerciseLabel(lib, l.exercise)} <ShortsLink name={lib.get(l.exercise)?.name ?? l.exercise} />
+                          <Cue exercise={lib.get(l.exercise)} clamp />
+                        </span>
                         {l.target && <span className="run-target">{formatTarget(l.target)}</span>}
                       </li>
                     ))}
@@ -325,6 +330,10 @@ function RunLine({ line, lib, seg, seconds }: { line: Line; lib: Library; seg: S
   return (
     <div className="run-line">
       <h1 className="run-name">{e?.name ?? line.exercise}</h1>
+      <p className="run-cue">
+        <Cue exercise={e} />
+        <ShortsLink name={e?.name ?? line.exercise} />
+      </p>
       {(shown || line.leftRight) && (
         <div className="run-chips">
           {shown && <span className="run-target">{shown}</span>}
@@ -351,11 +360,20 @@ function Overview({ source, program, onStart }: { source: RunSource; program: Pr
       <ol className="blocks compact">
         {program.blocks.map((b) => {
           const first = program.segments[b.firstSegment]!;
-          const names = [...new Set(program.segments.slice(b.firstSegment, b.firstSegment + b.segmentCount).flatMap((s) => s.lines.map((l) => exerciseLabel(lib, l.exercise))))];
+          const ids = [...new Set(program.segments.slice(b.firstSegment, b.firstSegment + b.segmentCount).flatMap((s) => s.lines.map((l) => l.exercise)))];
           return (
             <li key={b.blockId} className="block">
               <strong>{b.title}</strong> <span className="small muted">{first.heading}</span>
-              <p className="small muted">{names.join(", ")}</p>
+              <ul className="ex-list">
+                {ids.map((id) => (
+                  <li key={id}>
+                    <span className="ex-name">
+                      {exerciseLabel(lib, id)} <ShortsLink name={lib.get(id)?.name ?? id} />
+                    </span>
+                    <Cue exercise={lib.get(id)} clamp />
+                  </li>
+                ))}
+              </ul>
             </li>
           );
         })}
