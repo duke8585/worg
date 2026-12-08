@@ -1520,6 +1520,11 @@ fieldset.chips {
   font-size: 1.15rem;
   color: var(--accent-strong);
   background: var(--surface-2);
+  /* Press-and-hold repeats: no iOS callout, no text selection, no double-tap zoom delay. */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
 }
 .step:hover {
   background: var(--accent-soft);

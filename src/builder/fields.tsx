@@ -1,8 +1,8 @@
 /**
  * Small inputs for the builder. They keep their own text while typing and commit a parsed value on blur or Enter, so a
- * half-typed number never becomes an op; steppers commit at once. Out-of-range input is clamped before it is sent.
+ * half-typed number never becomes an op; steppers commit at once and repeat while held. Out-of-range input is clamped before it is sent.
  */
-import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import type { GlossaryKey } from "../../shared/glossary";
 import { isTimed, type Target } from "../../shared/target";
 import { Info } from "./Info";
@@ -67,9 +67,9 @@ export function NumberField({ label, value, onCommit, min, max, step = 1, option
       </LabelRow>
       <div className="num-box">
         {stepper && (
-          <button type="button" className="step" aria-label={`${label} minus ${step}`} onClick={() => bump(-step)} disabled={value !== undefined && value <= min}>
+          <StepButton label={`${label} minus ${step}`} onStep={() => bump(-step)} disabled={value !== undefined && value <= min}>
             −
-          </button>
+          </StepButton>
         )}
         <input
           id={id}
@@ -90,12 +90,63 @@ export function NumberField({ label, value, onCommit, min, max, step = 1, option
         />
         {unit && (unitAlways || text !== "") && <span className="unit">{unit}</span>}
         {stepper && (
-          <button type="button" className="step" aria-label={`${label} plus ${step}`} onClick={() => bump(step)} disabled={value !== undefined && value >= max}>
+          <StepButton label={`${label} plus ${step}`} onStep={() => bump(step)} disabled={value !== undefined && value >= max}>
             +
-          </button>
+          </StepButton>
         )}
       </div>
     </div>
+  );
+}
+
+const HOLD_DELAY_MS = 400;
+const HOLD_REPEAT_MS = 80;
+
+/**
+ * A stepper button that repeats while held. Pointer events cover mouse and touch alike (iOS too); the first step fires on
+ * press, repeats start after HOLD_DELAY_MS. Keyboard activation (Enter/Space) arrives as a click with detail 0 and steps once.
+ * Repeats stop on release, on leaving the button, and when the bound is hit (a disabled button gets no pointerup).
+ */
+function StepButton({ label, onStep, disabled, children }: { label: string; onStep: () => void; disabled: boolean; children: ReactNode }) {
+  // Each repeat must see the value from the latest render, not the one captured at press time.
+  const step = useRef(onStep);
+  step.current = onStep;
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stop = useCallback((): void => {
+    if (timer.current !== null) clearTimeout(timer.current);
+    timer.current = null;
+  }, []);
+  useEffect(() => {
+    if (disabled) stop();
+  }, [disabled, stop]);
+  useEffect(() => stop, [stop]);
+  const repeat = (): void => {
+    step.current();
+    timer.current = setTimeout(repeat, HOLD_REPEAT_MS);
+  };
+  const onPointerDown = (e: PointerEvent<HTMLButtonElement>): void => {
+    if (e.button !== 0) return;
+    stop();
+    step.current();
+    timer.current = setTimeout(repeat, HOLD_DELAY_MS);
+  };
+  return (
+    <button
+      type="button"
+      className="step"
+      aria-label={label}
+      disabled={disabled}
+      onPointerDown={onPointerDown}
+      onPointerUp={stop}
+      onPointerLeave={stop}
+      onPointerCancel={stop}
+      onContextMenu={(e) => e.preventDefault()}
+      onClick={(e) => {
+        if (e.detail === 0) step.current();
+      }}
+    >
+      {children}
+    </button>
   );
 }
 
