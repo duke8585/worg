@@ -1,7 +1,7 @@
 /**
  * What a timer plays. Kinds compile blocks into Segments; the player (player.ts) plays Segments and
  * never sees a kind. Adding a kind therefore never touches the player or the runner UI, as long as
- * the kind's behaviour is expressible as segments. compileProgram (compile.ts) turns a doc into a Program.
+ * the kind's behaviour is expressible as segments. compileTimeline (compile.ts) turns a doc into a Timeline.
  * This file imports no kind and no registry, so kind modules can import its helpers without a cycle. Every current kind is:
  *
  *   timed  -> work countdown, rest countdown, ... (auto-advance)
@@ -9,7 +9,7 @@
  *   amrap  -> one countdown over the whole block, showing all items, with a tap round counter
  *   free   -> one countdown-to-target or stopwatch, ends on tap
  *   sets   -> work (no clock, ends on tap "done") then rest (countdown, auto), per set; drops and rounds see sets.ts
- * compileProgram opens every block with a "ready" countdown (15s by default, a per-device setting).
+ * compileTimeline opens every block with a "ready" countdown (15s by default, a per-device setting).
  */
 import type { ExerciseId, Library } from "../exercise";
 import type { BlockId } from "../kinds/kind";
@@ -71,7 +71,7 @@ export type Segment = Timing & {
 };
 
 /** A whole published workout as the runner plays it. Blocks keep their boundary for the overview and "skip block". */
-export type Program = {
+export type Timeline = {
   blocks: { blockId: BlockId; title: string; /** The block's own first heading, skipping its get-ready countdown. */ heading: string; firstSegment: number; segmentCount: number }[];
   segments: Segment[];
 };

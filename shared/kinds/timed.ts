@@ -5,7 +5,7 @@
  */
 import { z } from "zod";
 import { exerciseLabel, type Library } from "../exercise";
-import { countdownCues, isLeftRight, lineOf, type Segment } from "../runner/program";
+import { countdownCues, isLeftRight, lineOf, type Segment } from "../runner/timeline";
 import { type BlockOf, defineKind } from "./kind";
 
 const fields = {

@@ -26,7 +26,7 @@ shared/                         domain logic, imported by Worker and SPA; no I/O
     examples.ts *               Upper A in authoring form (fixture + seed shape)
     demos.ts                    help page examples (one per kind and sets variant) + their in-memory library
   runner/
-    program.ts *                Segment/Clock/Cue/Program types; compileProgram via registry
+    timeline.ts *               Segment/Clock/Cue/Timeline types; compileTimeline via registry
     player.ts *                 pure wall-clock state machine over segments; emits cues
 
 worker/

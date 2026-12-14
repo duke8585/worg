@@ -1,7 +1,7 @@
 /** U3 seed: every EB exercise imports, every EB preset builds, publishes and compiles; reseeding changes nothing. */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type ExerciseId, libraryOf } from "../../shared/exercise";
-import { compileProgram, DEFAULT_READY_SECONDS } from "../../shared/runner/compile";
+import { compileTimeline, DEFAULT_READY_SECONDS } from "../../shared/runner/compile";
 import { buildDoc } from "../../shared/workout/ops";
 import { loadLibrary } from "../../worker/exercises";
 import worker from "../../worker/index";
@@ -50,8 +50,8 @@ describe("EB preset mapping (pure)", () => {
     const built = buildDoc(input, ebLib);
     if (!built.ok) throw new Error(JSON.stringify(built.error));
     expect(built.doc.blocks).toHaveLength(1);
-    const program = compileProgram(built.doc, ebLib, 0);
-    const work = program.segments.filter((s) => s.role === "work");
+    const timeline = compileTimeline(built.doc, ebLib, 0);
+    const work = timeline.segments.filter((s) => s.role === "work");
     expect(work).toHaveLength(preset.exerciseIds.length);
     for (const s of work) {
       expect(s.clock).toEqual({ type: "countdown", seconds: EB_TIMER.workSeconds });
@@ -59,7 +59,7 @@ describe("EB preset mapping (pure)", () => {
       expect(s.cues.some((c) => c.sound === "switch" && c.at === EB_TIMER.workSeconds / 2)).toBe(leftRight);
     }
     // Rests between exercises, none after the last.
-    expect(program.segments).toHaveLength(2 * preset.exerciseIds.length - 1);
+    expect(timeline.segments).toHaveLength(2 * preset.exerciseIds.length - 1);
     // EB play order: stable sort by intensity.
     const rank = { warmup: 0, work: 1, peak: 2 };
     const ranks = work.map((s) => rank[ebLib.get(s.lines[0]!.exercise)!.intensity]);
@@ -82,7 +82,7 @@ describe("seed against D1", () => {
     expect(published.map((w) => w.id).sort()).toEqual(EB_PRESETS.map((p) => p.id).sort());
     for (const w of published) {
       expect(w.draft).toBeNull();
-      expect(compileProgram(w.published!.doc, lib, DEFAULT_READY_SECONDS).segments.length).toBeGreaterThan(0);
+      expect(compileTimeline(w.published!.doc, lib, DEFAULT_READY_SECONDS).segments.length).toBeGreaterThan(0);
     }
     const { results } = await local.db.prepare("SELECT DISTINCT source FROM workout_revisions").all<{ source: string }>();
     expect(results).toEqual([{ source: "seed" }]);

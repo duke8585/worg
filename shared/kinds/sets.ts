@@ -14,7 +14,7 @@ import { z } from "zod";
 import { exerciseLabel, type Library } from "../exercise";
 import { GLOSSARY, SETS_DEFAULTS } from "../glossary";
 import { chainTop, fitLadder, type Ladder, ladderChain, LadderSchema, ladderProblem, MAX_STEPS, maxTarget } from "../ladder";
-import { countdownCues, isLeftRight, type Line, lineOf, type Segment } from "../runner/program";
+import { countdownCues, isLeftRight, type Line, lineOf, type Segment } from "../runner/timeline";
 import { formatTarget, isTimed, type Target, TargetSchema } from "../target";
 import { type BlockOf, defineKind, EditRejected } from "./kind";
 

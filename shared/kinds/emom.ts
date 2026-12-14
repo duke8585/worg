@@ -4,7 +4,7 @@
  */
 import { z } from "zod";
 import { exerciseLabel } from "../exercise";
-import { countdownCues, type Cue, isLeftRight, lineOf } from "../runner/program";
+import { countdownCues, type Cue, isLeftRight, lineOf } from "../runner/timeline";
 import { formatTarget, isTimed, TargetSchema } from "../target";
 import { cycle, defineKind } from "./kind";
 

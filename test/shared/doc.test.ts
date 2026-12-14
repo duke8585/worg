@@ -5,7 +5,7 @@ import { docToMarkdown, estimateSeconds, indexRows } from "../../shared/workout/
 import { UPPER_A } from "../../shared/workout/examples";
 import { applyOps, buildDoc, type EditOp } from "../../shared/workout/ops";
 import { mapBlocks, NewerDocError, readDoc, STEPS, StoredDocError, upcast } from "../../shared/workout/upcast";
-import { compileProgram, DEFAULT_READY_SECONDS } from "../../shared/runner/compile";
+import { compileTimeline, DEFAULT_READY_SECONDS } from "../../shared/runner/compile";
 import { exercise, LIB } from "./fixtures";
 
 const upperA = (): WorkoutDoc => {
@@ -132,9 +132,9 @@ describe("readDoc / upcast", () => {
     });
     expect(doc.blocks[3]).toEqual(v1.blocks[3]);
     // The old drop block played 3 tap segments with 2 rests of 60s; the upcast one plays the same for the first item.
-    const prog = compileProgram(doc, LIB, DEFAULT_READY_SECONDS);
-    expect(prog.segments.filter((x) => x.blockId === "b3" && x.lines[0]?.exercise === "db-skull-crusher")).toHaveLength(3);
-    expect(prog.segments.filter((x) => x.blockId === "b3" && x.role === "rest").map((x) => (x.clock.type === "countdown" ? x.clock.seconds : 0))).toEqual([60, 60]);
+    const tl = compileTimeline(doc, LIB, DEFAULT_READY_SECONDS);
+    expect(tl.segments.filter((x) => x.blockId === "b3" && x.lines[0]?.exercise === "db-skull-crusher")).toHaveLength(3);
+    expect(tl.segments.filter((x) => x.blockId === "b3" && x.role === "rest").map((x) => (x.clock.type === "countdown" ? x.clock.seconds : 0))).toEqual([60, 60]);
   });
   it("v1 -> v2 of a drop block without items keeps it valid", () => {
     const doc = readDoc({ schemaVersion: 1, name: "x", blocks: [{ id: "b1", kind: "sets", mode: "drop", restSeconds: 30, items: [] }] });

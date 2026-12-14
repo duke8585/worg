@@ -1,14 +1,14 @@
 /**
  * "Block types": one card per block kind and per sets variant, each with its explanation from the shared glossary, a
- * strip drawn by the REAL compiler (compileProgram over the card's built-in example, shared/workout/demos.ts) and
+ * strip drawn by the REAL compiler (compileTimeline over the card's built-in example, shared/workout/demos.ts) and
  * "Try it", which opens the real runner in demo mode. A block whose segments carry a chain (pyramid, drop) shows it as
  * bars (ChainBars) instead. The jump chips are the registry's kinds.
  */
 import { useEffect, useMemo } from "react";
 import { GLOSSARY } from "../../shared/glossary";
 import { BLOCK_KINDS, blockFacets, kindLabel } from "../../shared/kinds/registry";
-import { compileProgram } from "../../shared/runner/compile";
-import type { Segment } from "../../shared/runner/program";
+import { compileTimeline } from "../../shared/runner/compile";
+import type { Segment } from "../../shared/runner/timeline";
 import { amountOf } from "../../shared/target";
 import type { WorkoutDoc } from "../../shared/workout/doc";
 import { DEMO_LIBRARY, DEMOS, type Demo, demoDoc } from "../../shared/workout/demos";
@@ -47,7 +47,7 @@ export function HelpPage() {
 }
 
 function DemoCard({ demo, doc, legend }: { demo: Demo; doc: WorkoutDoc; legend: boolean }) {
-  const segments = useMemo(() => compileProgram(doc, DEMO_LIBRARY, 0).segments, [doc]);
+  const segments = useMemo(() => compileTimeline(doc, DEMO_LIBRARY, 0).segments, [doc]);
   const entry = GLOSSARY[demo.glossary];
   const block = doc.blocks[0]!;
   // A block whose segments carry a chain (pyramid, drop) is shown as its ladder; everything else as its timeline.

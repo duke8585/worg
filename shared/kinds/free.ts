@@ -4,7 +4,7 @@
  */
 import { z } from "zod";
 import { exerciseLabel } from "../exercise";
-import { lineOf } from "../runner/program";
+import { lineOf } from "../runner/timeline";
 import { defineKind } from "./kind";
 
 export const free = defineKind({

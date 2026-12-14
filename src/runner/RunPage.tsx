@@ -1,13 +1,13 @@
 /**
- * The runner: plays a published revision with the shared compileProgram + player. The player is a pure wall-clock
+ * The runner: plays a published revision with the shared compileTimeline + player. The player is a pure wall-clock
  * state machine (shared/runner/player.ts); this file feeds it events (a 200ms tick, taps, buttons), plays the cues it
  * returns and renders `view()`. It knows segments, never block kinds.
  */
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { exerciseLabel, type Library } from "../../shared/exercise";
-import { compileProgram } from "../../shared/runner/compile";
+import { compileTimeline } from "../../shared/runner/compile";
 import { type PlayerEvent, type PlayerState, start, step, view } from "../../shared/runner/player";
-import type { Line, Program, Segment } from "../../shared/runner/program";
+import type { Line, Timeline, Segment } from "../../shared/runner/timeline";
 import { formatTarget } from "../../shared/target";
 import { readySeconds } from "../lib/runPrefs";
 import { ChainBars } from "../components/ChainBars";
@@ -88,7 +88,7 @@ function Runner({ source }: { source: RunSource }) {
   const { doc, lib } = source;
   // Captured once: a live setting would change segment indices under a running player.
   const [ready] = useState(() => readySeconds.get());
-  const program = useMemo(() => compileProgram(doc, lib, ready), [doc, lib, ready]);
+  const timeline = useMemo(() => compileTimeline(doc, lib, ready), [doc, lib, ready]);
   const [player, setPlayer] = useState<PlayerState | null>(null);
   const [ended, setEnded] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -104,15 +104,15 @@ function Runner({ source }: { source: RunSource }) {
     (type: EventType, shown?: number): void => {
       if (!ref.current) return;
       const t = Date.now();
-      const caught = step(program, ref.current, { type: "tick", now: t });
-      const r = type === "tick" || caught.state.index !== shown ? caught : step(program, caught.state, { type, now: t } as PlayerEvent);
+      const caught = step(timeline, ref.current, { type: "tick", now: t });
+      const r = type === "tick" || caught.state.index !== shown ? caught : step(timeline, caught.state, { type, now: t } as PlayerEvent);
       ref.current = r.state;
       for (const c of [...(r === caught ? [] : caught.cues), ...r.cues]) signal(c.sound);
       if (r.tapped) signal("tap");
       setPlayer(r.state);
       setNow(t);
     },
-    [program],
+    [timeline],
   );
 
   const running = player !== null && !player.finished && !ended;
@@ -125,23 +125,23 @@ function Runner({ source }: { source: RunSource }) {
 
   const begin = (): void => {
     unlockAudio();
-    const s = start(program, Date.now());
+    const s = start(timeline, Date.now());
     ref.current = s;
     setPlayer(s);
     setNow(Date.now());
   };
 
-  if (player === null) return <Overview source={source} program={program} onStart={begin} />;
+  if (player === null) return <Overview source={source} timeline={timeline} onStart={begin} />;
   if (player.finished || ended) return source.finish(!player.finished);
 
-  const v = view(program, player, now);
+  const v = view(timeline, player, now);
   const seg = v.current!;
-  const block = program.blocks[v.blockIndex]!;
+  const block = timeline.blocks[v.blockIndex]!;
   const paused = player.runningSince === null && !v.waitingForTap;
   const rounds = player.rounds[player.index] ?? 0;
   const main = mainAction(seg, paused, v.waitingForTap);
-  const nextWork = program.segments.slice(player.index + 1).find((s) => s.role === "work");
-  const inBlock = program.segments.slice(block.firstSegment, block.firstSegment + block.segmentCount);
+  const nextWork = timeline.segments.slice(player.index + 1).find((s) => s.role === "work");
+  const inBlock = timeline.segments.slice(block.firstSegment, block.firstSegment + block.segmentCount);
   const here = player.index - block.firstSegment;
   // A rest has the heading "Rest"; the position line names the set it sits in: the next work of the block, else the last.
   const position = seg.role === "work" ? seg.heading : (inBlock.slice(here + 1).find((s) => s.role === "work") ?? inBlock.slice(0, here).findLast((s) => s.role === "work"))?.heading;
@@ -190,8 +190,8 @@ function Runner({ source }: { source: RunSource }) {
           </div>
         )}
       </div>
-      <ol className="run-blocks" aria-label={`Block ${v.blockIndex + 1} of ${program.blocks.length}`}>
-        {program.blocks.map((b, k) => (
+      <ol className="run-blocks" aria-label={`Block ${v.blockIndex + 1} of ${timeline.blocks.length}`}>
+        {timeline.blocks.map((b, k) => (
           <li
             key={b.blockId}
             className={k < v.blockIndex ? "done" : k === v.blockIndex ? "now" : undefined}
@@ -201,7 +201,7 @@ function Runner({ source }: { source: RunSource }) {
       </ol>
       <div className="run-pos">
         <span className="run-pos-block">
-          {block.title} <span className="muted">· block {v.blockIndex + 1}/{program.blocks.length}</span>
+          {block.title} <span className="muted">· block {v.blockIndex + 1}/{timeline.blocks.length}</span>
         </span>
         {position && <span className="run-pos-step">{position}</span>}
       </div>
@@ -351,7 +351,7 @@ function RunLine({ line, lib, seg, seconds }: { line: Line; lib: Library; seg: S
   );
 }
 
-function Overview({ source, program, onStart }: { source: RunSource; program: Program; onStart: () => void }) {
+function Overview({ source, timeline, onStart }: { source: RunSource; timeline: Timeline; onStart: () => void }) {
   const { doc, lib } = source;
   return (
     <main className="page">
@@ -361,8 +361,8 @@ function Overview({ source, program, onStart }: { source: RunSource; program: Pr
       {source.banner && <Banner text={source.banner} />}
       <h1>{doc.name}</h1>
       <ol className="blocks compact">
-        {program.blocks.map((b) => {
-          const ids = [...new Set(program.segments.slice(b.firstSegment, b.firstSegment + b.segmentCount).flatMap((s) => s.lines.map((l) => l.exercise)))];
+        {timeline.blocks.map((b) => {
+          const ids = [...new Set(timeline.segments.slice(b.firstSegment, b.firstSegment + b.segmentCount).flatMap((s) => s.lines.map((l) => l.exercise)))];
           return (
             <li key={b.blockId} className="block">
               <strong>{b.title}</strong> <span className="small muted">{b.heading}</span>
