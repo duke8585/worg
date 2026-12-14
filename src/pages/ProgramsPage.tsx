@@ -7,6 +7,8 @@ import { useEffect, useState } from "react";
 import { type BoardEntry, byProgramName } from "../../shared/program/progress";
 import { programApi } from "../builder/programApi";
 import { NextLine, SkippedNote, StartLink } from "../components/program";
+import { ReloadButton } from "../components/SaveStatus";
+import { isNewerDoc } from "../lib/api";
 import { daysAgo } from "../lib/format";
 import { Link, navigate } from "../lib/router";
 import { board, type ProgramRow, setProgram, type Snapshot } from "../store/snapshot";
@@ -15,7 +17,8 @@ export function ProgramsPage({ data }: { data: Snapshot }) {
   const entries = board(data);
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // newer: the failure was a doc from a newer build, so Reload is the fix.
+  const [error, setError] = useState<{ message: string; newer?: boolean } | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const [archived, setArchived] = useState<ProgramRow[] | null>(null);
 
@@ -25,7 +28,7 @@ export function ProgramsPage({ data }: { data: Snapshot }) {
     setArchived(null);
     programApi.archived().then(
       (list) => live && setArchived(list.sort(byProgramName)),
-      (e: unknown) => live && setError(e instanceof Error ? e.message : String(e)),
+      (e: unknown) => live && setError({ message: e instanceof Error ? e.message : String(e), newer: isNewerDoc(e) }),
     );
     return () => {
       live = false;
@@ -42,7 +45,7 @@ export function ProgramsPage({ data }: { data: Snapshot }) {
       return navigate(`/programs/${encodeURIComponent(r.program.id)}`);
     }
     setCreating(false);
-    setError("message" in r ? r.message : "Could not create the program");
+    setError(r.reason === "failed" ? r : { message: "message" in r ? r.message : "Could not create the program" });
   };
 
   const restore = async (p: ProgramRow): Promise<void> => {
@@ -50,7 +53,7 @@ export function ProgramsPage({ data }: { data: Snapshot }) {
     const r = await programApi.unarchive(p.id, p.version);
     if (!r.ok) {
       if (r.reason === "conflict") setArchived((list) => list?.map((x) => (x.id === p.id ? r.current : x)) ?? null);
-      return setError(r.reason === "conflict" ? "This program changed meanwhile. Tap Restore again." : r.message);
+      return setError(r.reason === "conflict" ? { message: "This program changed meanwhile. Tap Restore again." } : r);
     }
     setProgram(r.program);
     // The snapshot already has its runs and slot availability: the card shows the right next slot at once.
@@ -89,7 +92,11 @@ export function ProgramsPage({ data }: { data: Snapshot }) {
           </button>
         </div>
       </form>
-      {error && <p className="error">{error}</p>}
+      {error && (
+        <p className="error">
+          {error.message} {error.newer && <ReloadButton />}
+        </p>
+      )}
       {showArchived &&
         (archived === null ? (
           !error && <p className="muted">Loading...</p>

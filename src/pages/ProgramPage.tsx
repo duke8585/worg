@@ -13,7 +13,8 @@ import { useProgramEdit } from "../builder/useProgramEdit";
 import { ConfirmAction } from "../components/ConfirmAction";
 import { Markdown } from "../components/Markdown";
 import { NextLine, SkippedNote, StartLink } from "../components/program";
-import { NoticeBanner, SavePill, statusOf } from "../components/SaveStatus";
+import { NoticeBanner, ReloadButton, SavePill, statusOf } from "../components/SaveStatus";
+import { isNewerDoc } from "../lib/api";
 import { daysAgo } from "../lib/format";
 import { Link } from "../lib/router";
 import { knownWorkouts, type ProgramRow, type Snapshot } from "../store/snapshot";
@@ -25,13 +26,14 @@ export function ProgramPage({ id, data }: { id: string; data: Snapshot }) {
   if (live) seen.current = live;
   // undefined: not fetched (or not needed); null: not found.
   const [fetched, setFetched] = useState<ProgramRow | null | undefined>(undefined);
+  const [newer, setNewer] = useState(false); // the fetch failed on a doc from a newer build
   const inSnapshot = live !== undefined;
   useEffect(() => {
     if (inSnapshot) return;
     let on = true;
     programApi.get(id).then(
       (p) => on && setFetched(p),
-      () => on && setFetched(null),
+      (e: unknown) => on && (isNewerDoc(e) ? setNewer(true) : setFetched(null)),
     );
     return () => {
       on = false;
@@ -40,6 +42,12 @@ export function ProgramPage({ id, data }: { id: string; data: Snapshot }) {
 
   const program = live ?? fetched ?? seen.current;
   if (!program) {
+    if (newer)
+      return (
+        <p className="error">
+          This program was saved by a newer version of the app. <ReloadButton />
+        </p>
+      );
     if (fetched === undefined) return <p className="muted">Loading...</p>;
     return (
       <p>

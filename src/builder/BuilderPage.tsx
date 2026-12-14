@@ -11,7 +11,7 @@ import { checkPublishable, type DocProblem, exerciseIds } from "../../shared/wor
 import type { EditOp } from "../../shared/workout/ops";
 import { Link, navigate } from "../lib/router";
 import { ConfirmAction } from "../components/ConfirmAction";
-import { NoticeBanner, SavePill } from "../components/SaveStatus";
+import { NoticeBanner, ReloadButton, SavePill } from "../components/SaveStatus";
 import { loadSnapshot, type Snapshot, setWorkout } from "../store/snapshot";
 import { BlockCard, blockName } from "./BlockCard";
 import { useSortDrag } from "./drag";
@@ -30,7 +30,7 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
   const [sheet, setSheet] = useState<SheetState>(null);
   const [palette, setPalette] = useState(false);
   const [busy, setBusy] = useState<"publish" | "discard" | "archive" | null>(null);
-  const [writeError, setWriteError] = useState<{ message: string; problems?: DocProblem[] } | null>(null);
+  const [writeError, setWriteError] = useState<{ message: string; problems?: DocProblem[]; newer?: boolean } | null>(null);
 
   const doc = state.status === "ready" ? state.doc : null;
   const onBlockDrop = useCallback(
@@ -269,6 +269,7 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
                 ))}
               </ul>
             )}
+            {writeError.newer && <ReloadButton />}
           </div>
         )}
         {!archived && (

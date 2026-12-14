@@ -32,6 +32,15 @@ export function SavePill({ status }: { status: SaveStatus }) {
 
 const lostText = (lost: number): string => (lost === 0 ? "" : lost === 1 ? "That change was undone." : `${lost} changes were undone.`);
 
+/** The fix for a doc written by a newer build (isNewerDoc): load the new SPA. */
+export function ReloadButton() {
+  return (
+    <button type="button" onClick={() => location.reload()}>
+      Reload
+    </button>
+  );
+}
+
 export function NoticeBanner({ notice, onDismiss }: { notice: Notice; onDismiss: () => void }) {
   return (
     <div className={`notice ${notice.kind}`} role={notice.kind === "conflict" ? "alert" : "status"}>
@@ -50,11 +59,7 @@ export function NoticeBanner({ notice, onDismiss }: { notice: Notice; onDismiss:
           </>
         )}
       </p>
-      {notice.kind === "failed" && notice.newer && (
-        <button type="button" onClick={() => location.reload()}>
-          Reload
-        </button>
-      )}
+      {notice.kind === "failed" && notice.newer && <ReloadButton />}
       <button type="button" className="ghost icon" aria-label="Dismiss" onClick={onDismiss}>
         ×
       </button>
