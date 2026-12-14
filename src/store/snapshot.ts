@@ -5,10 +5,12 @@
  */
 import { type Exercise, type ExerciseId, type Library, libraryOf } from "../../shared/exercise";
 import { type ProgramDoc, readProgramDoc } from "../../shared/program/doc";
-import { type Availability, type BoardEntry, mergeRuns, type ProgramRun, whatsNext, type Workouts } from "../../shared/program/progress";
+import { type Availability, availabilityOf, type BoardEntry, byProgramName, mergeRuns, type ProgramRun, whatsNext, type Workouts } from "../../shared/program/progress";
+import { NewerDocError } from "../../shared/storedDoc";
 import type { WorkoutDoc } from "../../shared/workout/doc";
 import { readDoc } from "../../shared/workout/upcast";
-import { api } from "../lib/api";
+import type { WorkoutView } from "../builder/view";
+import { ApiError, api } from "../lib/api";
 import { signal } from "../lib/signal";
 
 /**
@@ -17,17 +19,18 @@ import { signal } from "../lib/signal";
  */
 export type PublishedWorkout = { id: string; version: number; revisionId: number; doc: WorkoutDoc; createdAt: string; publishedAt: string; hasDraft: boolean };
 
-/** worker/programs.ts ProgramView, live ones only. `version` is the expectedVersion for edits. */
-export type ProgramEntry = { id: string; version: number; doc: ProgramDoc; updatedAt: string; updatedBy: string; archivedAt: string | null };
+/** worker/programs.ts ProgramView as the SPA keeps it. `version` is the expectedVersion for edits. */
+export type ProgramRow = { id: string; version: number; doc: ProgramDoc; updatedAt: string; updatedBy: string; archivedAt: string | null };
 
 /**
- * `programs`: live programs by name. `myRuns`: the login's newest run per current slot, merged with the runs this device
- * recorded since the page loaded. `availability`: runnable or why not, for every live workout and every workout a live
- * program's slot points at (worker/programs.ts slotAvailability).
+ * `programs`: live programs by name. `myRuns`: the login's newest run per current slot of every program, archived ones
+ * included, merged with the runs this device recorded since the page loaded. `availability`: runnable or why not, for
+ * every live workout and every workout a program's slot points at (worker/programs.ts slotAvailability). Archived
+ * programs are covered by both so that restoring one shows the right next slot at once.
  */
-export type Snapshot = { user: string; library: Library; workouts: PublishedWorkout[]; programs: ProgramEntry[]; myRuns: ProgramRun[]; availability: Workouts };
+export type Snapshot = { user: string; library: Library; workouts: PublishedWorkout[]; programs: ProgramRow[]; myRuns: ProgramRun[]; availability: Workouts };
 
-export type WireProgram = Omit<ProgramEntry, "doc"> & { doc: unknown };
+export type WireProgram = Omit<ProgramRow, "doc"> & { doc: unknown };
 
 type Wire = {
   user: string;
@@ -45,7 +48,7 @@ type Wire = {
  */
 export const knownWorkouts = (data: Snapshot): ReadonlySet<string> => new Set(data.availability.keys());
 
-export const readProgram = (p: WireProgram): ProgramEntry => ({
+export const readProgram = (p: WireProgram): ProgramRow => ({
   id: p.id,
   version: p.version,
   doc: readProgramDoc(p.doc),
@@ -69,9 +72,14 @@ export function recordRun(run: ProgramRun): void {
 }
 
 /** "What's next for me?" over the snapshot: every live program, most due first. */
-export const board = (data: Snapshot): BoardEntry<ProgramEntry>[] => whatsNext(data.programs, data.myRuns, data.availability);
+export const board = (data: Snapshot): BoardEntry<ProgramRow>[] => whatsNext(data.programs, data.myRuns, data.availability);
 
-export type SnapshotState = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; data: Snapshot };
+/**
+ * `stale`: the last refresh failed; `data` is what the page showed before. `newer`: the server (or a doc in the answer) is
+ * from a newer build than this page, so a reload is the fix, not a retry.
+ */
+export type Stale = { message: string; newer: boolean };
+export type SnapshotState = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; data: Snapshot; stale?: Stale };
 
 export const snapshot = signal<SnapshotState>({ status: "loading" });
 
@@ -89,6 +97,17 @@ function put(data: Snapshot): void {
   snapshot.set({ status: "ready", data });
 }
 
+/** The highest version of each program this page has seen: a write's ack may arrive after a newer one. */
+const programVersions = new Map<string, number>();
+const seenProgram = (p: ProgramRow): boolean => {
+  if ((programVersions.get(p.id) ?? 0) > p.version) return false;
+  programVersions.set(p.id, p.version);
+  return true;
+};
+
+const isNewer = (e: unknown): boolean =>
+  e instanceof NewerDocError || (e instanceof ApiError && (e.body as { error?: string } | undefined)?.error === "newer_doc");
+
 export async function loadSnapshot(): Promise<void> {
   const load = ++loads;
   const seen = writes;
@@ -101,12 +120,17 @@ export async function loadSnapshot(): Promise<void> {
       .map((w) => ({ id: w.id, version: w.version, revisionId: w.published!.revisionId, doc: readDoc(w.published!.doc), createdAt: w.createdAt, publishedAt: w.published!.publishedAt, hasDraft: w.draft !== null }))
       .sort((a, b) => a.doc.name.localeCompare(b.doc.name));
     const programs = body.programs.map(readProgram);
+    for (const p of programs) seenProgram(p);
     const availability = new Map(Object.entries(body.availability));
     put({ user: body.user, library: libraryOf(body.exercises), workouts, programs, myRuns: mergeRuns(body.myRuns, recorded), availability });
   } catch (e) {
     if (load !== loads) return;
-    // A failed refresh keeps the data the page already shows; only a first load has nothing to fall back to.
-    if (snapshot.get().status !== "ready") snapshot.set({ status: "error", message: e instanceof Error ? e.message : String(e) });
+    // A failed refresh keeps the data the page already shows and says so (App's banner); only a first load has nothing
+    // to fall back to.
+    const message = e instanceof Error ? e.message : String(e);
+    const s = snapshot.get();
+    if (s.status === "ready") snapshot.set({ ...s, stale: { message, newer: isNewer(e) } });
+    else snapshot.set({ status: "error", message });
   }
 }
 
@@ -119,13 +143,34 @@ export function setHasDraft(id: string, hasDraft: boolean, version: number): voi
   put({ ...s.data, workouts: s.data.workouts.map((x) => (x === w ? { ...x, hasDraft, version } : x)) });
 }
 
-/** A confirmed program write: replace it in the snapshot (an archived one leaves the list; a new one joins it by name). */
-export function setProgram(p: ProgramEntry): void {
+/**
+ * A confirmed program write: replace it in the snapshot (an archived one leaves the list; a new one joins it by name).
+ * Never moves a program back: an ack older than a version this page already has is ignored.
+ */
+export function setProgram(p: ProgramRow): void {
+  const s = snapshot.get();
+  if (s.status !== "ready" || !seenProgram(p)) return;
+  const others = s.data.programs.filter((x) => x.id !== p.id);
+  put({ ...s.data, programs: p.archivedAt === null ? [...others, p].sort(byProgramName) : others });
+}
+
+/**
+ * A confirmed workout write (publish, discard, archive, restore): the run list and availability follow it at once, so
+ * a later refresh failing cannot leave an archived workout runnable.
+ */
+export function setWorkout(v: WorkoutView): void {
   const s = snapshot.get();
   if (s.status !== "ready") return;
-  const others = s.data.programs.filter((x) => x.id !== p.id);
-  const programs = p.archivedAt === null ? [...others, p].sort((a, b) => a.doc.name.localeCompare(b.doc.name) || a.id.localeCompare(b.id)) : others;
-  put({ ...s.data, programs });
+  const others = s.data.workouts.filter((x) => x.id !== v.id);
+  const p = v.archivedAt === null ? v.published : null;
+  const workouts = p
+    ? [...others, { id: v.id, version: v.version, revisionId: p.revisionId, doc: p.doc, createdAt: v.createdAt, publishedAt: p.publishedAt, hasDraft: v.draft !== null }].sort((a, b) =>
+        a.doc.name.localeCompare(b.doc.name),
+      )
+    : others;
+  const availability = new Map(s.data.availability);
+  availability.set(v.id, availabilityOf(v));
+  put({ ...s.data, workouts, availability });
 }
 
 /**

@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import { Markdown } from "../components/Markdown";
 import { exerciseLabel } from "../../shared/exercise";
-import { slotLabel, slotsUsing } from "../../shared/program/progress";
+import { programsUsing, usesText } from "../../shared/program/progress";
 import { kindLabel, summarizeBlock } from "../../shared/kinds/registry";
 import { type WorkoutView, workoutApi, type WriteOutcome } from "../builder/workoutApi";
 import { ConfirmAction } from "../components/ConfirmAction";
 import { Cue, ShortsLink } from "../components/ExerciseHint";
 import { duration } from "../lib/format";
 import { Link } from "../lib/router";
-import { loadSnapshot, type PublishedWorkout, type Snapshot } from "../store/snapshot";
+import { loadSnapshot, type PublishedWorkout, type Snapshot, setWorkout } from "../store/snapshot";
 
 const fromView = (v: WorkoutView): PublishedWorkout | undefined =>
   v.published ? { id: v.id, version: v.version, revisionId: v.published.revisionId, doc: v.published.doc, createdAt: v.createdAt, publishedAt: v.published.publishedAt, hasDraft: v.draft !== null } : undefined;
@@ -51,18 +51,16 @@ export function WorkoutPage({ id, data }: { id: string; data: Snapshot }) {
   const archived = !live && fetched?.archivedAt != null;
   const lib = data.library;
   // Programs with a slot playing this workout (snapshot programs: few and tiny, so no request).
-  const usedBy = data.programs.flatMap((p) => {
-    const slots = slotsUsing(p.doc, w.id);
-    return slots.length === 0 ? [] : [{ id: p.id, name: p.doc.name, slots: slots.map((s) => slotLabel(p.doc, s)).join(", ") }];
-  });
-  const usedText = usedBy.map((p) => `${p.name} (${p.slots})`).join(", ");
+  const usedBy = programsUsing(data.programs, w.id);
 
   /** Stays on the page: the archived notice shows, with Restore right there. */
   const onArchive = async (): Promise<void> => {
     setError(null);
     const r = await workoutApi.archive(w.id, w.version);
-    if (r.ok) setFetched(r.view);
-    else setError(failure(r));
+    if (r.ok) {
+      setFetched(r.view);
+      setWorkout(r.view);
+    } else setError(failure(r));
     await loadSnapshot();
   };
 
@@ -70,8 +68,10 @@ export function WorkoutPage({ id, data }: { id: string; data: Snapshot }) {
     if (!fetched) return;
     setError(null);
     const r = await workoutApi.unarchive(w.id, fetched.version);
-    if (r.ok) setFetched(r.view);
-    else {
+    if (r.ok) {
+      setFetched(r.view);
+      setWorkout(r.view);
+    } else {
       if (r.reason === "conflict") setFetched(r.current);
       setError(failure(r));
     }
@@ -119,8 +119,8 @@ export function WorkoutPage({ id, data }: { id: string; data: Snapshot }) {
           In {usedBy.length === 1 ? "program" : "programs"}{" "}
           {usedBy.map((p, n) => (
             <span key={p.id}>
-              {n > 0 && ", "}
-              <Link href={`/programs/${encodeURIComponent(p.id)}`}>{p.name}</Link> ({p.slots})
+              {n > 0 && "; "}
+              <Link href={`/programs/${encodeURIComponent(p.id)}`}>{p.name}</Link> ({p.slots.map((x) => x.label).join(", ")})
             </span>
           ))}
           {archived && ": skipped there until restored"}
@@ -163,7 +163,7 @@ export function WorkoutPage({ id, data }: { id: string; data: Snapshot }) {
         <div className="archive-action">
           <ConfirmAction
             label="Archive workout"
-            prompt={`Archive ${w.doc.name}? It disappears from Workouts and Drafts${usedBy.length > 0 ? `, and ${usedText} skip it until it is restored` : ""}. You can restore it from the archive.`}
+            prompt={`Archive ${w.doc.name}? It disappears from Workouts and Drafts${usedBy.length > 0 ? `, and ${usesText(usedBy)} skip it until it is restored` : ""}. You can restore it from the archive.`}
             confirm="Archive"
             onConfirm={onArchive}
           />

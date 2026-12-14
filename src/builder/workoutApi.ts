@@ -5,33 +5,20 @@
  */
 import type { DocProblem, WorkoutDocInput } from "../../shared/workout/doc";
 import type { EditOp } from "../../shared/workout/ops";
-import { ApiError, api } from "../lib/api";
+import { api, postWrite, type WriteFailure } from "../lib/api";
 import { readView, type WireView, type WorkoutView } from "./view";
 
 export type { WorkoutView } from "./view";
 
 /** A write's outcome, with the failure shapes of app.ts `written` kept apart. */
-export type WriteOutcome =
-  | { ok: true; view: WorkoutView }
-  | { ok: false; reason: "conflict"; current: WorkoutView }
-  | { ok: false; reason: "invalid_op"; opIndex: number; message: string }
-  | { ok: false; reason: "not_publishable"; problems: DocProblem[] }
-  | { ok: false; reason: "failed"; message: string };
+export type WriteOutcome = { ok: true; view: WorkoutView } | WriteFailure<WorkoutView> | { ok: false; reason: "not_publishable"; problems: DocProblem[] };
 
-async function write(path: string, json: unknown): Promise<WriteOutcome> {
-  try {
-    const { body } = await api<{ workout: WireView }>(path, { method: "POST", json });
-    return { ok: true, view: readView(body.workout) };
-  } catch (e) {
-    if (e instanceof ApiError) {
-      const b = (e.body ?? {}) as { error?: string; current?: WireView; opIndex?: number; message?: string; problems?: DocProblem[] };
-      if (e.status === 409 && b.error === "conflict" && b.current) return { ok: false, reason: "conflict", current: readView(b.current) };
-      if (e.status === 422 && b.error === "invalid_op") return { ok: false, reason: "invalid_op", opIndex: b.opIndex ?? 0, message: b.message ?? "invalid edit" };
-      if (e.status === 422 && b.error === "not_publishable") return { ok: false, reason: "not_publishable", problems: b.problems ?? [] };
-    }
-    return { ok: false, reason: "failed", message: e instanceof Error ? e.message : String(e) };
-  }
-}
+const write = (path: string, json: unknown): Promise<WriteOutcome> =>
+  postWrite(path, json, {
+    ok: (body) => ({ ok: true as const, view: readView((body as { workout: WireView }).workout) }),
+    current: (wire) => readView(wire as WireView),
+    other: (status, b) => (status === 422 && b.error === "not_publishable" ? { ok: false as const, reason: "not_publishable" as const, problems: (b.problems as DocProblem[]) ?? [] } : null),
+  });
 
 export const workoutApi = {
   get: async (id: string): Promise<WorkoutView> => readView((await api<WireView>(`/workouts/${encodeURIComponent(id)}`)).body),

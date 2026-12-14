@@ -6,18 +6,17 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MAX_SLOTS, type Slot } from "../../shared/program/doc";
-import { nextUp, slotLabel } from "../../shared/program/progress";
-import { statusOf } from "../builder/draftMachine";
+import { nextUp, skipReason, slotLabel, workoutName } from "../../shared/program/progress";
 import { TextField } from "../builder/fields";
 import { programApi } from "../builder/programApi";
 import { useProgramEdit } from "../builder/useProgramEdit";
 import { ConfirmAction } from "../components/ConfirmAction";
 import { Markdown } from "../components/Markdown";
-import { runHref, SkippedNote } from "../components/program";
-import { NoticeBanner, SavePill } from "../components/SaveStatus";
+import { NextLine, SkippedNote, StartLink } from "../components/program";
+import { NoticeBanner, SavePill, statusOf } from "../components/SaveStatus";
 import { daysAgo } from "../lib/format";
 import { Link } from "../lib/router";
-import { knownWorkouts, type ProgramEntry, type Snapshot } from "../store/snapshot";
+import { knownWorkouts, type ProgramRow, type Snapshot } from "../store/snapshot";
 
 export function ProgramPage({ id, data }: { id: string; data: Snapshot }) {
   const live = data.programs.find((p) => p.id === id);
@@ -25,7 +24,7 @@ export function ProgramPage({ id, data }: { id: string; data: Snapshot }) {
   const seen = useRef(live);
   if (live) seen.current = live;
   // undefined: not fetched (or not needed); null: not found.
-  const [fetched, setFetched] = useState<ProgramEntry | null | undefined>(undefined);
+  const [fetched, setFetched] = useState<ProgramRow | null | undefined>(undefined);
   const inSnapshot = live !== undefined;
   useEffect(() => {
     if (inSnapshot) return;
@@ -51,7 +50,7 @@ export function ProgramPage({ id, data }: { id: string; data: Snapshot }) {
   return <Editor key={program.id} program={program} data={data} />;
 }
 
-function Editor({ program: latest, data }: { program: ProgramEntry; data: Snapshot }) {
+function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot }) {
   // The picker offers the run list; slots already pointing elsewhere stay valid.
   const known = useMemo(() => knownWorkouts(data), [data]);
   const { state, dispatch, setArchived, dismiss } = useProgramEdit(latest, known);
@@ -59,15 +58,9 @@ function Editor({ program: latest, data }: { program: ProgramEntry; data: Snapsh
   const archived = program.archivedAt !== null;
   const settled = pending === 0 && busy === null;
   const next = nextUp(program.id, doc, data.myRuns, data.availability);
-  /** What Start runs: the next slot, or after a finished once-through, the first runnable slot again. */
-  const start = next.state === "next" ? next : next.state === "finished" ? next.restart : null;
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState("");
-  const name = (workout: string): string => data.availability.get(workout)?.name ?? workout;
-  const blocked = (workout: string): string | null => {
-    const a = data.availability.get(workout);
-    return a === undefined ? "missing" : a.runnable ? null : a.reason;
-  };
+  const name = (workout: string): string => workoutName(data.availability, workout);
 
   const remove = (slot: Slot): void => {
     const ran = data.myRuns.some((r) => r.programId === program.id && r.slotId === slot.id);
@@ -105,27 +98,10 @@ function Editor({ program: latest, data }: { program: ProgramEntry; data: Snapsh
 
       {!archived && (
         <section className="next-up" aria-label="Next for you">
-          {next.state === "next" ? (
-            <p className="next-line">
-              <span className="muted">Next for you</span> <span className="slot-chip">{slotLabel(doc, next.slot)}</span> <strong>{next.workout.name}</strong>
-            </p>
-          ) : next.state === "finished" ? (
-            <p>
-              <strong>Finished.</strong> <span className="muted">Every workout is done.{next.restart ? " Start over to go through it again." : ""}</span>
-            </p>
-          ) : (
-            <p className="muted">{doc.slots.length === 0 ? "Add a workout below to start the rotation." : "Nothing to run: every workout here is archived or unpublished."}</p>
-          )}
-          {start &&
-            (settled ? (
-              <Link href={runHref(program.id, start)} className={`button wide big${next.state === "next" ? " primary" : ""}`}>
-                {next.state === "next" ? `Start ${start.workout.name}` : `Start over with ${start.workout.name}`}
-              </Link>
-            ) : (
-              <button type="button" className="wide big" disabled>
-                Saving...
-              </button>
-            ))}
+          <p>
+            <NextLine doc={doc} next={next} big />
+          </p>
+          <StartLink programId={program.id} next={next} className="wide big" waiting={!settled} />
           <p className="small muted">{next.last ? `Last trained ${daysAgo(next.last.finishedAt)}.` : "Not started yet."}</p>
           <SkippedNote doc={doc} skipped={next.skipped} data={data} />
         </section>
@@ -139,7 +115,7 @@ function Editor({ program: latest, data }: { program: ProgramEntry; data: Snapsh
         ) : (
           <ol className="rows slots">
             {doc.slots.map((slot, n) => {
-              const why = blocked(slot.workout);
+              const why = skipReason(data.availability, slot.workout);
               const isNext = next.state === "next" && next.slot.id === slot.id;
               const run = data.workouts.find((w) => w.id === slot.workout);
               return (
@@ -239,8 +215,8 @@ function Editor({ program: latest, data }: { program: ProgramEntry; data: Snapsh
           <fieldset className="chips mode-chips" aria-label="After the last workout">
             {(
               [
-                ["loop", "Start over"],
-                ["once", "Finished"],
+                ["loop", "Repeat"],
+                ["once", "Stop"],
               ] as const
             ).map(([mode, label]) => (
               <button key={mode} type="button" className={doc.mode === mode ? "chip on" : "chip"} aria-pressed={doc.mode === mode} onClick={() => doc.mode !== mode && dispatch([{ op: "setMeta", mode }])}>

@@ -12,7 +12,7 @@ import { ProgramPage } from "./pages/ProgramPage";
 import { ProgramsPage } from "./pages/ProgramsPage";
 import { HelpPage } from "./pages/HelpPage";
 import { DemoRunPage, RunPage } from "./runner/RunPage";
-import { loadSnapshot, type Snapshot, snapshot } from "./store/snapshot";
+import { loadSnapshot, type Snapshot, type Stale, snapshot } from "./store/snapshot";
 
 export function App() {
   const route = matchRoute(usePath());
@@ -39,6 +39,7 @@ export function App() {
     <>
       <Header user={state.status === "ready" ? state.data.user : undefined} section={sectionOf(route.name)} />
       <main className="page">
+        {state.status === "ready" && state.stale && <StaleNotice stale={state.stale} />}
         {route.name === "help" ? (
           <HelpPage />
         ) : (
@@ -116,5 +117,23 @@ function Header({ user, section }: { user: string | undefined; section: Section 
         </button>
       </form>
     </header>
+  );
+}
+
+/** A refresh failed while the page kept its data: say so, non-blocking. A newer server needs a reload, not a retry. */
+function StaleNotice({ stale }: { stale: Stale }) {
+  return (
+    <div className="notice failed" role="status">
+      <p>{stale.newer ? "worg was updated. Reload to get the new version." : `Couldn't refresh: ${stale.message}. Showing what was loaded before.`}</p>
+      {stale.newer ? (
+        <button type="button" onClick={() => location.reload()}>
+          Reload
+        </button>
+      ) : (
+        <button type="button" onClick={() => void loadSnapshot()}>
+          Retry
+        </button>
+      )}
+    </div>
   );
 }

@@ -3,7 +3,22 @@
  * workout builder (draftMachine.ts) and the program editor (useProgramEdit.ts), so both say the same thing.
  */
 
-import type { Notice, SaveStatus } from "../builder/draftMachine";
+export type SaveStatus = "saving" | "saved" | "conflict" | "error";
+
+export type Notice =
+  | { kind: "conflict"; by: string }
+  /** The server refused a batch (422) or an op did not apply locally. `lost`: changes dropped. */
+  | { kind: "rejected"; message: string; lost: number }
+  /** Network or server error: the changes were undone. */
+  | { kind: "failed"; message: string; lost: number };
+
+/** Saving while anything is unconfirmed; else what the notice says (a rejected op leaves the rest saved). */
+export function statusOf(busy: boolean, notice: Notice | null): SaveStatus {
+  if (busy) return "saving";
+  if (notice?.kind === "conflict") return "conflict";
+  if (notice?.kind === "failed") return "error";
+  return "saved";
+}
 
 export function SavePill({ status }: { status: SaveStatus }) {
   const text = { saving: "Saving...", saved: "Saved", conflict: "Reloaded", error: "Not saved" }[status];

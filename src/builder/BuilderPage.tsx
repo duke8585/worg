@@ -12,7 +12,7 @@ import type { EditOp } from "../../shared/workout/ops";
 import { Link, navigate } from "../lib/router";
 import { ConfirmAction } from "../components/ConfirmAction";
 import { NoticeBanner, SavePill } from "../components/SaveStatus";
-import { loadSnapshot, type Snapshot } from "../store/snapshot";
+import { loadSnapshot, type Snapshot, setWorkout } from "../store/snapshot";
 import { BlockCard, blockName } from "./BlockCard";
 import { useSortDrag } from "./drag";
 import { FillSheet, type FillMode } from "./FillSheet";
@@ -98,6 +98,7 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
     setWriteError(null);
     const r = await publish();
     if (r.ok) {
+      setWorkout(r.view);
       await loadSnapshot();
       navigate(`/workouts/${encodeURIComponent(id)}`);
       return;
@@ -111,6 +112,7 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
     setWriteError(null);
     const r = await discard();
     if (r.ok) {
+      setWorkout(r.view);
       await loadSnapshot();
       navigate(published ? `/workouts/${encodeURIComponent(id)}` : "/drafts");
       return;
@@ -125,8 +127,10 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
     setWriteError(null);
     const r = await archive();
     setBusy(null);
-    if (r.ok) await loadSnapshot();
-    else setWriteError(r);
+    if (r.ok) {
+      setWorkout(r.view);
+      await loadSnapshot();
+    } else setWriteError(r);
   };
 
   const picking = sheet?.type === "add" ? blockOf(sheet.blockId) : undefined;
@@ -157,7 +161,11 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
             disabled={locked}
             onClick={() => {
               setWriteError(null);
-              void restore().then((r) => (r.ok ? loadSnapshot() : setWriteError(r)));
+              void restore().then((r) => {
+                if (!r.ok) return setWriteError(r);
+                setWorkout(r.view);
+                return loadSnapshot();
+              });
             }}
           >
             Restore

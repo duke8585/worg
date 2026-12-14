@@ -28,3 +28,35 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
   }
   return { status: res.status, body: body as T };
 }
+
+/** How a versioned write can fail (worker/app.ts `written` and `programWritten`): 409 conflict, 422 invalid_op, anything else. */
+export type WriteFailure<C> =
+  | { ok: false; reason: "conflict"; current: C }
+  | { ok: false; reason: "invalid_op"; opIndex: number; message: string }
+  | { ok: false; reason: "failed"; message: string };
+
+type ErrorBody = { error?: string; current?: unknown; opIndex?: number; message?: string } & Record<string, unknown>;
+
+/**
+ * POST a versioned write and sort the answer: `ok` reads a 2xx body, `current` reads a 409's current row, `other` may
+ * claim further error shapes (workouts: 422 not_publishable). Docs in either go through the caller's readers.
+ */
+export async function postWrite<S, C, X = never>(
+  path: string,
+  json: unknown,
+  read: { ok: (body: unknown) => S; current: (wire: unknown) => C; other?: (status: number, body: ErrorBody) => X | null },
+): Promise<S | WriteFailure<C> | X> {
+  try {
+    const { body } = await api<unknown>(path, { method: "POST", json });
+    return read.ok(body);
+  } catch (e) {
+    if (e instanceof ApiError) {
+      const b = (e.body ?? {}) as ErrorBody;
+      if (e.status === 409 && b.error === "conflict" && b.current) return { ok: false, reason: "conflict", current: read.current(b.current) };
+      if (e.status === 422 && b.error === "invalid_op") return { ok: false, reason: "invalid_op", opIndex: b.opIndex ?? 0, message: b.message ?? "invalid edit" };
+      const other = read.other?.(e.status, b);
+      if (other) return other;
+    }
+    return { ok: false, reason: "failed", message: e instanceof Error ? e.message : String(e) };
+  }
+}

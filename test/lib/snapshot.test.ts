@@ -75,5 +75,24 @@ describe("snapshot ordering", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));
     await mod.loadSnapshot();
     expect(programIds()).toEqual(["upper@2"]);
+    expect(mod.snapshot.get()).toMatchObject({ status: "ready", stale: { newer: false } });
+    // A newer server says so, and the notice asks for a reload instead of a retry.
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "newer_doc", message: "reload to update" }), { status: 503 })));
+    await mod.loadSnapshot();
+    expect(mod.snapshot.get()).toMatchObject({ status: "ready", stale: { newer: true } });
+  });
+
+  it("a delayed ack never moves a program back to an older version", async () => {
+    const f = deferredFetch();
+    vi.stubGlobal("fetch", f.fetch);
+    const first = mod.loadSnapshot();
+    f.answer(0, wire([program(3)]));
+    await first;
+    mod.setProgram(mod.readProgram(program(2)));
+    expect(programIds()).toEqual(["upper@3"]);
+    // Not even after it was archived at v4: a late v3 ack must not bring it back.
+    mod.setProgram(mod.readProgram(program(4, "2026-12-14T12:01:00.000Z")));
+    mod.setProgram(mod.readProgram(program(3)));
+    expect(programIds()).toEqual([]);
   });
 });

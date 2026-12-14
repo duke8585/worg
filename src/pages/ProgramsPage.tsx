@@ -4,12 +4,12 @@
  * snapshot (programs, my runs, the run list), so it works on what the phone already has.
  */
 import { useEffect, useState } from "react";
-import { type BoardEntry, slotLabel } from "../../shared/program/progress";
+import { type BoardEntry, byProgramName } from "../../shared/program/progress";
 import { programApi } from "../builder/programApi";
-import { runHref, SkippedNote } from "../components/program";
+import { NextLine, SkippedNote, StartLink } from "../components/program";
 import { daysAgo } from "../lib/format";
 import { Link, navigate } from "../lib/router";
-import { board, loadSnapshot, type ProgramEntry, setProgram, type Snapshot } from "../store/snapshot";
+import { board, type ProgramRow, setProgram, type Snapshot } from "../store/snapshot";
 
 export function ProgramsPage({ data }: { data: Snapshot }) {
   const entries = board(data);
@@ -17,14 +17,14 @@ export function ProgramsPage({ data }: { data: Snapshot }) {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showArchived, setShowArchived] = useState(false);
-  const [archived, setArchived] = useState<ProgramEntry[] | null>(null);
+  const [archived, setArchived] = useState<ProgramRow[] | null>(null);
 
   useEffect(() => {
     if (!showArchived) return;
     let live = true;
     setArchived(null);
     programApi.archived().then(
-      (list) => live && setArchived(list.sort((a, b) => a.doc.name.localeCompare(b.doc.name))),
+      (list) => live && setArchived(list.sort(byProgramName)),
       (e: unknown) => live && setError(e instanceof Error ? e.message : String(e)),
     );
     return () => {
@@ -45,7 +45,7 @@ export function ProgramsPage({ data }: { data: Snapshot }) {
     setError("message" in r ? r.message : "Could not create the program");
   };
 
-  const restore = async (p: ProgramEntry): Promise<void> => {
+  const restore = async (p: ProgramRow): Promise<void> => {
     setError(null);
     const r = await programApi.unarchive(p.id, p.version);
     if (!r.ok) {
@@ -53,9 +53,8 @@ export function ProgramsPage({ data }: { data: Snapshot }) {
       return setError(r.reason === "conflict" ? "This program changed meanwhile. Tap Restore again." : r.message);
     }
     setProgram(r.program);
+    // The snapshot already has its runs and slot availability: the card shows the right next slot at once.
     setArchived((list) => list?.filter((x) => x.id !== p.id) ?? null);
-    // Runs and slot availability of archived programs are not in the snapshot: fetch them with it.
-    void loadSnapshot();
   };
 
   return (
@@ -125,37 +124,22 @@ export function ProgramsPage({ data }: { data: Snapshot }) {
   );
 }
 
-function ProgramCard({ entry, data }: { entry: BoardEntry<ProgramEntry>; data: Snapshot }) {
+function ProgramCard({ entry, data }: { entry: BoardEntry<ProgramRow>; data: Snapshot }) {
   const { program, next } = entry;
   const doc = program.doc;
-  const start = next.state === "next" ? next : next.state === "finished" ? next.restart : null;
   return (
     <li className="program-item">
       <Link href={`/programs/${encodeURIComponent(program.id)}`} className="card">
         <strong>{doc.name}</strong>
         {doc.rhythm && <span className="small muted rhythm">{doc.rhythm}</span>}
-        <span className="next-line">
-          {next.state === "next" ? (
-            <>
-              <span className="muted">Next</span> <span className="slot-chip">{slotLabel(doc, next.slot)}</span> {next.workout.name}
-            </>
-          ) : next.state === "finished" ? (
-            <span className="muted">Finished.</span>
-          ) : (
-            <span className="muted">{doc.slots.length === 0 ? "No workouts yet" : "Nothing to run right now"}</span>
-          )}
-        </span>
+        <NextLine doc={doc} next={next} />
         <span className="small muted">
           {doc.slots.length} {doc.slots.length === 1 ? "workout" : "workouts"} · {doc.mode === "loop" ? "rotation" : "once through"} ·{" "}
           {next.last ? `last trained ${daysAgo(next.last.finishedAt)}` : "not started"}
         </span>
         <SkippedNote doc={doc} skipped={next.skipped} data={data} />
       </Link>
-      {start && (
-        <Link href={runHref(program.id, start)} className={`button program-start${next.state === "next" ? " primary" : ""}`}>
-          {next.state === "next" ? `Start ${start.workout.name}` : `Start over with ${start.workout.name}`}
-        </Link>
-      )}
+      <StartLink programId={program.id} next={next} className="program-start" />
     </li>
   );
 }

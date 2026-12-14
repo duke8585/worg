@@ -17,7 +17,7 @@ import { Cue, ShortsLink } from "../components/ExerciseHint";
 import { api } from "../lib/api";
 import { clock } from "../lib/format";
 import { Link, navigate } from "../lib/router";
-import { board, loadSnapshot, type PublishedWorkout, recordRun, type Snapshot } from "../store/snapshot";
+import { board, loadSnapshot, type PublishedWorkout, recordRun, type Snapshot, snapshot } from "../store/snapshot";
 import type { WorkoutDoc } from "../../shared/workout/doc";
 import { DEMO_LIBRARY, demoById, demoDoc } from "../../shared/workout/demos";
 import { signal, unlockAudio } from "./audio";
@@ -29,23 +29,49 @@ type EventType = PlayerEvent["type"];
 /** The program slot a run counts toward, with what the finish screen's chip says. */
 type Counted = { tag: ProgramTag; program: string; slot: string };
 
+/** A tag as the finish screen shows it, or null when the snapshot does not have that program slot. */
+function resolve(data: Snapshot, tag: ProgramTag): Counted | null {
+  const program = data.programs.find((p) => p.id === tag.programId);
+  const slot = program?.doc.slots.find((s) => s.id === tag.slotId);
+  return program && slot ? { tag, program: program.doc.name, slot: slotLabel(program.doc, slot) } : null;
+}
+
 /**
- * Which slot this run fills. Started from a program (`from`): that slot, while it still plays this workout. Started from
- * the workout list: the one program whose next slot is this workout, if exactly one (tagFor). The finish screen shows the
- * answer as a chip the user can remove.
+ * Which slot this run fills. Started from a program (`from`): that slot, while it still plays this workout; never
+ * another program's (a run started from program X must not count toward Y). "unknown": the snapshot does not have that
+ * program slot (it is older than the link). Started from the workout list: the one program whose next slot is this
+ * workout, if exactly one (tagFor). The finish screen shows the answer as a chip the user can remove.
  */
-function countedFor(data: Snapshot, workoutId: string, from: ProgramTag | null): Counted | null {
-  const explicit = from && data.programs.find((p) => p.id === from.programId)?.doc.slots.find((s) => s.id === from.slotId && s.workout === workoutId) ? from : null;
-  const tag = explicit ?? tagFor(workoutId, board(data));
-  const program = tag && data.programs.find((p) => p.id === tag.programId);
-  const slot = program?.doc.slots.find((s) => s.id === tag!.slotId);
-  return tag && program && slot ? { tag, program: program.doc.name, slot: slotLabel(program.doc, slot) } : null;
+function countedFor(data: Snapshot, workoutId: string, from: ProgramTag | null): Counted | null | "unknown" {
+  if (!from) {
+    const tag = tagFor(workoutId, board(data));
+    return tag && resolve(data, tag);
+  }
+  const counted = resolve(data, from);
+  if (!counted) return "unknown";
+  const slot = data.programs.find((p) => p.id === from.programId)!.doc.slots.find((s) => s.id === from.slotId)!;
+  return slot.workout === workoutId ? counted : null;
 }
 
 export function RunPage({ id, data, from }: { id: string; data: Snapshot; from: ProgramTag | null }) {
   const workout = data.workouts.find((w) => w.id === id);
-  // Decided once when the run opens: finishing it must not move what it counts toward.
-  const [counted] = useState(() => countedFor(data, id, from));
+  // Decided once when the run opens: finishing it must not move what it counts toward. An unknown program slot reloads
+  // the snapshot once and resolves again; still unknown, the run is recorded untagged.
+  const [resolved, setResolved] = useState(() => countedFor(data, id, from));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, for the slot the run opened with.
+  useEffect(() => {
+    if (resolved !== "unknown") return;
+    let on = true;
+    void loadSnapshot().then(() => {
+      const s = snapshot.get();
+      const again = s.status === "ready" ? countedFor(s.data, id, from) : null;
+      if (on) setResolved(again === "unknown" ? null : again);
+    });
+    return () => {
+      on = false;
+    };
+  }, []);
+  const counted = resolved === "unknown" ? null : resolved;
   if (!workout) {
     return (
       <main className="page">
@@ -429,7 +455,8 @@ function DemoFinish({ name, back }: { name: string; back: string }) {
   );
 }
 
-type SaveState = { status: "idle" } | { status: "saving" } | { status: "saved"; duplicate: boolean } | { status: "error"; message: string };
+/** `sent`: the program slot the saved session was sent with (the chip's state at Mark done, not now). */
+type SaveState = { status: "idle" } | { status: "saving" } | { status: "saved"; duplicate: boolean; sent: Counted | null } | { status: "error"; message: string };
 
 /**
  * One "mark done" per run: the session id and finish time are minted once, so a retry is the same session (server dedupes).
@@ -440,8 +467,9 @@ function Finish({ workout, early, counted }: { workout: PublishedWorkout; early:
   const [comment, setComment] = useState("");
   const [save, setSave] = useState<SaveState>({ status: "idle" });
   const [counts, setCounts] = useState(counted !== null);
-  const tag = counts && counted ? counted.tag : null;
   const markDone = async (): Promise<void> => {
+    const sent = counts ? counted : null;
+    const tag = sent?.tag;
     setSave({ status: "saving" });
     try {
       const trimmed = comment.trim();
@@ -462,7 +490,7 @@ function Finish({ workout, early, counted }: { workout: PublishedWorkout; early:
       // the server has, so reload instead of guessing.
       if (duplicate) void loadSnapshot();
       else if (tag) recordRun({ sessionId: session.id, programId: tag.programId, slotId: tag.slotId, finishedAt: session.finishedAt });
-      setSave({ status: "saved", duplicate });
+      setSave({ status: "saved", duplicate, sent });
     } catch (e) {
       setSave({ status: "error", message: e instanceof Error ? e.message : String(e) });
     }
@@ -474,13 +502,13 @@ function Finish({ workout, early, counted }: { workout: PublishedWorkout; early:
       {save.status === "saved" ? (
         <>
           <p className="saved">✓ Marked done{save.duplicate ? " (already saved)" : ""}.</p>
-          {tag && counted && !save.duplicate && (
+          {save.sent && !save.duplicate && (
             <p className="small muted">
-              Counted toward {counted.program} · {counted.slot}.
+              Counted toward {save.sent.program} · {save.sent.slot}.
             </p>
           )}
-          <Link href={tag ? "/programs" : "/"} className="button primary wide big">
-            {tag ? "Back to programs" : "Back to workouts"}
+          <Link href={save.sent ? "/programs" : "/"} className="button primary wide big">
+            {save.sent ? "Back to programs" : "Back to workouts"}
           </Link>
         </>
       ) : (
@@ -498,7 +526,7 @@ function Finish({ workout, early, counted }: { workout: PublishedWorkout; early:
             ) : (
               <p className="small muted">
                 Not counted toward a program.{" "}
-                <button type="button" className="link" onClick={() => setCounts(true)}>
+                <button type="button" className="link" disabled={save.status === "saving"} onClick={() => setCounts(true)}>
                   Count toward {counted.program}
                 </button>
               </p>

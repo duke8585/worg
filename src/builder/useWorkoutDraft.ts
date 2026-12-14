@@ -14,7 +14,8 @@ import type { Library } from "../../shared/exercise";
 import type { DocProblem, WorkoutDoc } from "../../shared/workout/doc";
 import type { EditOp } from "../../shared/workout/ops";
 import { setHasDraft } from "../store/snapshot";
-import { type DraftEvent, initMachine, isIdle, type Machine, type Notice, reduce, type SaveStatus, saveStatus, takeBatch, type WholeAction } from "./draftMachine";
+import type { Notice, SaveStatus } from "../components/SaveStatus";
+import { type DraftEvent, initMachine, isIdle, type Machine, reduce, saveStatus, takeBatch, type WholeAction } from "./draftMachine";
 import { type WorkoutView, workoutApi, type WriteOutcome } from "./workoutApi";
 
 export type DraftState =
