@@ -1,10 +1,11 @@
 /** programStore and the program side of sessions (tag, latestRuns) against Miniflare's D1. */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { availabilityOf, currentRuns, nextUp } from "../../shared/program/progress";
+import { buildProgramDoc } from "../../shared/program/ops";
+import { currentRuns, nextUp } from "../../shared/program/progress";
 import type { SessionInput } from "../../shared/session";
 import { UPPER_A } from "../../shared/workout/examples";
 import type { WorkoutDocInput } from "../../shared/workout/doc";
-import { knownWorkoutIds, type ProgramStore, type ProgramView, type ProgramWrite, programStore } from "../../worker/programs";
+import { knownWorkoutIds, type ProgramStore, type ProgramView, type ProgramWrite, programStore, slotAllocated, slotAvailability } from "../../worker/programs";
 import { latestRuns, listSessions, recordSession } from "../../worker/sessions";
 import { type WorkoutStore, workoutStore } from "../../worker/workouts";
 import { LIB } from "../shared/fixtures";
@@ -42,6 +43,32 @@ beforeEach(async () => {
     rev[p.view.id] = p.view.published!.revisionId;
   }
 });
+
+/** `db` where every statement matching `sql` runs `after` once it has finished: a writer that lands just after it. */
+function racing(db: D1Database, sql: RegExp, after: () => Promise<unknown>): D1Database {
+  const wrap = (st: D1PreparedStatement): D1PreparedStatement =>
+    new Proxy(st, {
+      get(t, k) {
+        if (k === "bind") return (...a: unknown[]) => wrap(t.bind(...a));
+        if (k === "run" || k === "first" || k === "all") {
+          return async (...a: unknown[]) => {
+            const r = await (t[k] as (...x: unknown[]) => Promise<unknown>).apply(t, a);
+            await after();
+            return r;
+          };
+        }
+        const v = Reflect.get(t, k, t);
+        return typeof v === "function" ? v.bind(t) : v;
+      },
+    });
+  return new Proxy(db, {
+    get(t, k) {
+      if (k === "prepare") return (q: string) => (sql.test(q) ? wrap(t.prepare(q)) : t.prepare(q));
+      const v = Reflect.get(t, k, t);
+      return typeof v === "function" ? v.bind(t) : v;
+    },
+  });
+}
 
 function okView(r: ProgramWrite): ProgramView {
   if (!r.ok) throw new Error(`expected ok, got ${JSON.stringify(r)}`);
@@ -86,6 +113,30 @@ describe("programStore", () => {
     expect((await programs.get(p.id))!.version).toBe(2);
   });
 
+  it("a write acks the version it wrote, even when another writer lands right after it", async () => {
+    await createUpper();
+    // Every guarded UPDATE of the store is followed at once by a foreign write: a read-back would see version + 2.
+    const foreign = () => db.prepare("UPDATE programs SET doc = json_set(doc, '$.name', 'Bob'), version = version + 1 WHERE id = 'upper'").run();
+    const raced = programStore(racing(db, /^UPDATE programs SET doc = \?5/, foreign), { user: "alice", via: "app" }, () => knownWorkoutIds(db));
+    const mine = okView(await raced.edit("upper", 1, [{ op: "setMeta", name: "Alice" }]));
+    expect(mine).toMatchObject({ version: 2, doc: { name: "Alice" } });
+    // So the next op is checked against version 2 and sees the foreign write.
+    expect(await programs.edit("upper", mine.version, [{ op: "setMeta", rhythm: "Mon" }])).toMatchObject({ ok: false, reason: "conflict", current: { version: 3, doc: { name: "Bob" } } });
+  });
+
+  it("slotAllocated matches the slot ids a built doc has allocated", async () => {
+    const built = buildProgramDoc({ name: "Pin", slots: ["upper-a", "upper-b"] }, new Set(["upper-a", "upper-b"]));
+    if (!built.ok) throw new Error("build failed");
+    expect(built.doc.slots.map((x) => x.id)).toEqual(["s1", "s2"]);
+    await createUpper();
+    const allocated = async (slot: string) =>
+      (await db.prepare(`SELECT ${slotAllocated("?1", "?2")} AS ok`).bind("upper", slot).first<{ ok: number }>())!.ok;
+    expect(await Promise.all(["s1", "s2", "s3", "s10"].map(allocated))).toEqual([1, 1, 0, 0]);
+    // A removed slot stays allocated: ids are never reused.
+    okView(await programs.edit("upper", 1, [{ op: "removeSlot", slotId: "s2" }]));
+    expect(await allocated("s2")).toBe(1);
+  });
+
   it("archive and unarchive are idempotent, version-guarded, and hide from list unless asked", async () => {
     const p = await createUpper();
     expect(await programs.archive(p.id, 7)).toMatchObject({ ok: false, reason: "conflict" });
@@ -101,7 +152,7 @@ describe("programStore", () => {
     await createUpper();
     await programs.create({ name: "Twice", slots: ["legs", { workout: "upper-a", label: "x" }, "upper-a"] });
     expect(await programs.usedBy("upper-a")).toEqual([
-      { id: "twice", name: "Twice", slots: [{ id: "s2", label: "x" }, { id: "s3", label: null }] },
+      { id: "twice", name: "Twice", slots: [{ id: "s2", label: "x" }, { id: "s3", label: "slot 3" }] },
       { id: "upper", name: "Upper", slots: [{ id: "s1", label: "A" }] },
     ]);
     expect(await programs.usedBy("nope")).toEqual([]);
@@ -159,18 +210,17 @@ describe("sessions with a program tag", () => {
   it("end to end: what the snapshot computes for each person", async () => {
     const p = await createUpper();
     await recordSession(db, "alice", session("upper-a", "2026-12-01T08:00:00.000Z", { programId: "upper", slotId: "s1" }), NOW);
-    const all = [...(await workouts.list({ layer: "published", includeArchived: true }))];
-    const avail = new Map(all.map((w) => [w.id, availabilityOf(w)]));
     const forPerson = async (person: string) => {
-      const runs = currentRuns([{ id: p.id, doc: p.doc }], await latestRuns(db, person));
-      const r = nextUp(p.id, p.doc, runs, avail);
+      const runs = currentRuns([p], await latestRuns(db, person));
+      const r = nextUp(p.id, p.doc, runs, await slotAvailability(workouts, [p]));
       return r.state === "next" ? r.slot.id : r.state;
     };
     expect(await forPerson("alice")).toBe("s2");
     expect(await forPerson("bob")).toBe("s1");
     const b = (await workouts.get("upper-b"))!;
     await workouts.archive("upper-b", b.version);
-    avail.set("upper-b", availabilityOf((await workouts.get("upper-b"))!));
+    // Archived: not in any live list, read by id.
+    expect((await slotAvailability(workouts, [p], await workouts.list({ layer: "published" }))).get("upper-b")).toEqual({ runnable: false, name: "Upper B", reason: "archived" });
     expect(await forPerson("alice")).toBe("s1");
   });
 });

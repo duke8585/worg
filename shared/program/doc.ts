@@ -13,12 +13,12 @@
  */
 import { z } from "zod";
 import { NOTES_MARKDOWN } from "../markdown";
-import { StoredDocError, upcast } from "../workout/upcast";
+import { StoredDocError, type Steps, upcast } from "../storedDoc";
 
 export const CURRENT_PROGRAM_SCHEMA_VERSION = 1 as const;
 
 /** Step to version N, keyed by N; none yet. A calendar mode would be the first (decisions.md). */
-export const PROGRAM_STEPS: Readonly<Record<number, (doc: Record<string, unknown>) => Record<string, unknown>>> = {};
+export const PROGRAM_STEPS: Steps = {};
 
 export const ProgramIdSchema = z.string().min(1).max(80);
 
@@ -31,9 +31,9 @@ export const SlotIdSchema = z.string().regex(/^s[1-9]\d*$/, "a slot id like s3")
 export type SlotId = z.infer<typeof SlotIdSchema>;
 
 /** Workout ids are plain slugs (shared/session.ts, worker/workouts.ts). */
-const WorkoutIdSchema = z.string().min(1).max(80);
+export const WorkoutIdSchema = z.string().min(1).max(80);
 
-const LabelSchema = z.string().trim().min(1).max(24).describe('Short chip shown with the slot: "A", "Mon", "W3 D2". Display only.');
+export const LabelSchema = z.string().trim().min(1).max(24).describe('Short chip shown with the slot: "A", "Mon", "W3 D2". Display only.');
 
 export const SlotSchema = z
   .object({
@@ -57,17 +57,24 @@ export const MAX_SLOTS = 120;
 export const RHYTHM_DESCRIPTION =
   'A soft week suggestion in plain words, e.g. "Mon+Tue A, Wed rest, Thu+Fri B, Sun rest". Advisory only: it is shown on the program card, the order of the slots alone decides what is next. Set it whenever you create a program.';
 
-const meta = {
+/**
+ * The program's own fields, shared by the stored doc, the authoring input and the setMeta op (ops.ts, which makes them
+ * optional and lets null clear rhythm and notes). rhythm and notes are optional in the doc.
+ */
+export const meta = {
   name: z.string().trim().min(1).max(80),
-  rhythm: z.string().trim().min(1).max(200).describe(RHYTHM_DESCRIPTION).optional(),
-  notes: z.string().max(4000).describe(NOTES_MARKDOWN).optional(),
+  rhythm: z.string().trim().min(1).max(200).describe(RHYTHM_DESCRIPTION),
+  notes: z.string().max(4000).describe(NOTES_MARKDOWN),
   mode: ProgramModeSchema,
 };
 
 export const ProgramDocSchema = z
   .object({
     schemaVersion: z.literal(CURRENT_PROGRAM_SCHEMA_VERSION),
-    ...meta,
+    name: meta.name,
+    rhythm: meta.rhythm.optional(),
+    notes: meta.notes.optional(),
+    mode: meta.mode,
     /** Highest slot number ever allocated in this doc. Only grows. */
     slotSeq: z.number().int().min(0),
     /** The order IS the program. The same workout may sit in several slots (A, B, A, C). */
@@ -91,12 +98,19 @@ export type SlotInput = z.infer<typeof SlotInputSchema>;
 
 export const ProgramDocInputSchema = z.object({
   name: meta.name,
-  rhythm: meta.rhythm,
-  notes: meta.notes,
-  mode: ProgramModeSchema.default("loop"),
+  rhythm: meta.rhythm.optional(),
+  notes: meta.notes.optional(),
+  mode: meta.mode.default("loop"),
   slots: z.array(SlotInputSchema).max(MAX_SLOTS).default([]).describe("Workout ids in order, or {workout, label}. The same workout may appear more than once."),
 });
 export type ProgramDocInput = z.input<typeof ProgramDocInputSchema>;
+
+/**
+ * The tag a session carries: "this run filled that slot of that program" (progress.ts). Both ids or no tag; the
+ * sessions table CHECKs the same.
+ */
+export const ProgramTagSchema = z.object({ programId: ProgramIdSchema, slotId: SlotIdSchema }).strict();
+export type ProgramTag = z.infer<typeof ProgramTagSchema>;
 
 /** The number in "s<n>". */
 export const slotNumber = (id: string): number => Number(id.slice(1));

@@ -8,14 +8,14 @@ import {
   mergeRuns,
   type NextUp,
   nextUp,
+  lastRunAt,
   type ProgramRun,
-  runOf,
   tagFor,
   whatsNext,
   type Workouts,
 } from "../../shared/program/progress";
 import { SessionInputSchema } from "../../shared/session";
-import { NewerDocError, StoredDocError } from "../../shared/workout/upcast";
+import { NewerDocError, StoredDocError } from "../../shared/storedDoc";
 
 const KNOWN = new Set(["upper-a", "upper-b", "mobility-a", "hiit-a", "legs"]);
 
@@ -161,8 +161,7 @@ describe("nextUp: the trace in rationale.md (programs)", () => {
     const r4 = nextUp("upper", doc, runs, workouts);
     expect(said(r4)).toBe("s1 upper-a");
     expect(r4.skipped).toEqual([{ slot: doc.slots[1], reason: "archived" }]);
-    // 5. an untagged run from the workout list moves nothing
-    expect(runOf({ id: "x", finishedAt: "2026-12-13T07:10:00.000Z" })).toBeNull();
+    // 5. an untagged run from the workout list is not a ProgramRun: nothing moves
     expect(said(nextUp("upper", doc, runs, workouts))).toBe("s1 upper-a");
     // 6. upper-b restored; a run of it from the workout list is tagged (it was next in exactly one program)
     workouts = without(workouts, "upper-b", runnable("Upper B", 14));
@@ -234,6 +233,23 @@ describe("nextUp", () => {
     expect(said(nextUp("upper", doc, runs, WORKOUTS))).toBe("s2 upper-b");
   });
 
+  it("once: Start over runs the first runnable slot, and that run restarts the plan", () => {
+    const doc = build(["upper-a", "upper-b", "legs"], "once");
+    const runs = ["s1", "s2", "s3"].map((s, n) => run(s, `2026-12-0${n + 1}T08:00:00.000Z`));
+    const aGone = without(WORKOUTS, "upper-a", { runnable: false, name: "Upper A", reason: "archived" });
+    // s1 cannot be played, so the restart is s2.
+    expect(nextUp("upper", doc, runs, aGone)).toMatchObject({ state: "finished", restart: { slot: { id: "s2" }, index: 1, workout: { id: "upper-b" } } });
+    const done = nextUp("upper", doc, runs, WORKOUTS);
+    if (done.state !== "finished" || !done.restart) throw new Error("expected a restart");
+    expect(done.restart).toMatchObject({ slot: { id: "s1" }, workout: { id: "upper-a", name: "Upper A" } });
+    // Running it (tagged with its slot) is the newest run: the walk continues after it.
+    runs.push(run(done.restart.slot.id, "2026-12-08T08:00:00.000Z"));
+    expect(said(nextUp("upper", doc, runs, WORKOUTS))).toBe("s2 upper-b");
+    // Nothing runnable: finished, no restart.
+    const none = new Map<string, Availability>();
+    expect(nextUp("upper", doc, runs.slice(0, 3), none)).toMatchObject({ state: "finished", restart: null });
+  });
+
   it("empty: no slots, or nothing runnable; never-started once is not finished", () => {
     expect(nextUp("upper", build([]), [], WORKOUTS)).toEqual({ state: "empty", last: null, skipped: [] });
     const archived = without(WORKOUTS, "upper-a", { runnable: false, name: "Upper A", reason: "archived" });
@@ -269,7 +285,7 @@ describe("whatsNext, tagFor, merging runs", () => {
 
   it("most due first: trained longest ago, then never started by name", () => {
     const runs = [run("s1", "2026-12-05T08:00:00.000Z"), run("s1", "2026-12-01T08:00:00.000Z", { programId: "legs" })];
-    expect(whatsNext([upper, mob, legs], runs, WORKOUTS).map((e) => [e.programId, e.lastRunAt])).toEqual([
+    expect(whatsNext([upper, mob, legs], runs, WORKOUTS).map((e) => [e.program.id, lastRunAt(e)])).toEqual([
       ["legs", "2026-12-01T08:00:00.000Z"],
       ["upper", "2026-12-05T08:00:00.000Z"],
       ["mob", null],
@@ -285,7 +301,7 @@ describe("whatsNext, tagFor, merging runs", () => {
   });
 
   it("a run recorded on this device counts at once and does not roll back when an older snapshot arrives", () => {
-    const local = [runOf({ id: "11111111-1111-4111-8111-111111111111", finishedAt: "2026-12-06T08:00:00.000Z", program: { programId: "upper", slotId: "s2" } })!];
+    const local = [run("s2", "2026-12-06T08:00:00.000Z", { sessionId: "11111111-1111-4111-8111-111111111111" })];
     const stale: ProgramRun[] = [run("s1", "2026-12-05T08:00:00.000Z")];
     expect(said(nextUp("upper", upper.doc, mergeRuns(stale, local), WORKOUTS))).toBe("s1 upper-a");
     // After sync the server has it too: counted once.

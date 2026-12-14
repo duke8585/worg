@@ -4,7 +4,8 @@ import { checkPublishable, CURRENT_SCHEMA_VERSION, emptyDoc, exerciseIds, unknow
 import { docToMarkdown, estimateSeconds, indexRows } from "../../shared/workout/derive";
 import { UPPER_A } from "../../shared/workout/examples";
 import { applyOps, buildDoc, type EditOp } from "../../shared/workout/ops";
-import { mapBlocks, NewerDocError, readDoc, STEPS, StoredDocError, upcast } from "../../shared/workout/upcast";
+import { NewerDocError, StoredDocError, upcast } from "../../shared/storedDoc";
+import { mapBlocks, readDoc, STEPS } from "../../shared/workout/upcast";
 import { compileTimeline, DEFAULT_READY_SECONDS } from "../../shared/runner/compile";
 import { exercise, LIB } from "./fixtures";
 
@@ -87,8 +88,8 @@ describe("readDoc / upcast", () => {
       2: (d: Record<string, unknown>) => ({ ...d, schemaVersion: 2, trail: [...(d.trail as string[]), "to2"] }),
       3: (d: Record<string, unknown>) => ({ ...d, schemaVersion: 3, trail: [...(d.trail as string[]), "to3"] }),
     };
-    expect(upcast({ schemaVersion: 1, trail: [] }, steps, 3)).toEqual({ schemaVersion: 3, trail: ["to2", "to3"] });
-    expect(upcast({ schemaVersion: 2, trail: [] }, steps, 3)).toEqual({ schemaVersion: 3, trail: ["to3"] });
+    expect(upcast({ schemaVersion: 1, trail: [] }, steps, 3, "workout")).toEqual({ schemaVersion: 3, trail: ["to2", "to3"] });
+    expect(upcast({ schemaVersion: 2, trail: [] }, steps, 3, "workout")).toEqual({ schemaVersion: 3, trail: ["to3"] });
   });
   it("has a contiguous step chain from 2 to the current version", () => {
     const keys = Object.keys(STEPS).map(Number).sort((a, b) => a - b);

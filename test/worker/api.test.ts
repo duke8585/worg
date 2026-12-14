@@ -211,7 +211,7 @@ describe("REST", () => {
     expect((await call("/api/exercises/nope/unarchive", { method: "POST" })).status).toBe(404);
   });
 
-  it("programs: create, edit with removed slots, conflict, tagged session, snapshot next-up inputs, usedBy on archive", async () => {
+  it("programs: create, edit with removed slots, conflict, tagged session, snapshot next-up inputs", async () => {
     const w = await created();
     const pub = await body(await call(`/api/workouts/${w.id}/publish`, json("POST", { expectedVersion: 1 })));
     const res = await call("/api/programs", json("POST", { program: { name: "Upper", rhythm: "Mon, Thu", slots: [{ workout: "upper-a", label: "A" }, "upper-a"] } }));
@@ -230,23 +230,28 @@ describe("REST", () => {
     const ghost = await call("/api/sessions", json("POST", { ...s, id: crypto.randomUUID(), program: { programId: "upper", slotId: "s9" } }));
     expect(ghost.status).toBe(422);
     expect(await body(ghost)).toMatchObject({ error: "unknown_program" });
+    expect((await call("/api/sessions?since=yesterday")).status).toBe(400);
     expect(await body(await call("/api/sessions?program_id=upper"))).toMatchObject([{ id: s.id, finishedAt: "2026-12-12T18:40:00.000Z", program: { programId: "upper", slotId: "s1" } }]);
 
     const snap = await body(await call("/api/snapshot"));
     expect(snap.programs).toMatchObject([{ id: "upper", version: 2 }]);
     expect(snap.myRuns).toEqual([{ sessionId: s.id, programId: "upper", slotId: "s1", finishedAt: "2026-12-12T18:40:00.000Z" }]);
-    expect(snap.blocked).toEqual([]);
+    expect(snap.availability).toEqual({ "upper-a": { runnable: true, name: "Upper A", revisionId: pub.workout.published.revisionId } });
     expect((await body(await call("/api/snapshot", { as: "bob" }))).myRuns).toEqual([]);
 
-    expect((await body(await call("/api/workouts/upper-a"))).usedBy).toEqual([{ id: "upper", name: "Upper", slots: [{ id: "s1", label: "A" }] }]);
+    // An archived slot workout is not in the live lists; availability still says why it is skipped.
     const archived = await body(await call("/api/workouts/upper-a/archive", json("POST", { expectedVersion: 2 })));
-    expect(archived).toMatchObject({ workout: { archivedAt: expect.any(String) }, usedBy: [{ id: "upper" }] });
-    expect((await body(await call("/api/snapshot"))).blocked).toEqual([{ id: "upper-a", runnable: false, name: "Upper A", reason: "archived" }]);
+    expect(archived).toMatchObject({ workout: { archivedAt: expect.any(String) } });
+    expect((await body(await call("/api/snapshot"))).availability).toEqual({ "upper-a": { runnable: false, name: "Upper A", reason: "archived" } });
 
     expect(await body(await call("/api/programs/upper/archive", json("POST", { expectedVersion: 2 })))).toMatchObject({ program: { archivedAt: expect.any(String) } });
     expect(await body(await call("/api/programs"))).toEqual([]);
     expect((await body(await call("/api/programs?include_archived=true"))).map((p: { id: string }) => p.id)).toEqual(["upper"]);
-    expect(await body(await call("/api/programs/upper/unarchive", json("POST", { expectedVersion: 3 })))).toMatchObject({ program: { version: 4, archivedAt: null } });
+    // Like an archived workout, an archived program stays editable; the edit shows once it is restored.
+    expect(await body(await call("/api/programs/upper/ops", json("POST", { expectedVersion: 3, ops: [{ op: "setMeta", rhythm: "Mon" }] })))).toMatchObject({
+      program: { version: 4, archivedAt: expect.any(String), doc: { rhythm: "Mon" } },
+    });
+    expect(await body(await call("/api/programs/upper/unarchive", json("POST", { expectedVersion: 4 })))).toMatchObject({ program: { version: 5, archivedAt: null } });
     expect((await call("/api/programs/nope")).status).toBe(404);
   });
 
@@ -486,9 +491,9 @@ describe("MCP", () => {
     expect(stale.isError).toBe(true);
     expect(stale.text).toContain("it is now version 2");
 
-    expect((await tool(alice, "get_workout", { id: "upper-b" })).data.programs).toEqual([{ id: "upper", name: "Upper", slots: [{ id: "s3", label: null }] }]);
+    expect((await tool(alice, "get_workout", { id: "upper-b" })).data.programs).toEqual([{ id: "upper", name: "Upper", slots: [{ id: "s3", label: "slot 2" }] }]);
     const archived = await tool(alice, "archive_workout", { id: "upper-b", expected_version: 2 });
-    expect(archived.data.note).toContain("Still in Upper (s3)");
+    expect(archived.data.note).toContain("Still in Upper (slot 2)");
     expect((await tool(alice, "get_program", { id: "upper" })).data).toMatchObject({
       slots: [{ id: "s1" }, { id: "s3", unrunnable: "archived" }],
       next: { slot: "s1", skipped: [{ slot: "s3", reason: "archived" }] },

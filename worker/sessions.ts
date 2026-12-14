@@ -1,6 +1,8 @@
 /** Sessions: insert-once by client id, read by anyone in the household. */
 import type { ProgramRun } from "../shared/program/progress";
 import type { Session, SessionInput } from "../shared/session";
+import { normalizeInstant } from "../shared/time";
+import { slotAllocated } from "./programs";
 
 type SessionRow = {
   id: string;
@@ -47,7 +49,7 @@ export async function recordSession(db: D1Database, person: string, input: Sessi
       `INSERT INTO sessions (id, person, workout_id, revision_id, finished_at, comment, recorded_at, program_id, program_slot_id)
        SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
        WHERE EXISTS (SELECT 1 FROM workout_revisions WHERE id = ?4 AND workout_id = ?3)
-         AND (?8 IS NULL OR EXISTS (SELECT 1 FROM programs WHERE id = ?8 AND CAST(substr(?9, 2) AS INTEGER) <= json_extract(doc, '$.slotSeq')))
+         AND (?8 IS NULL OR ${slotAllocated("?8", "?9")})
        ON CONFLICT(id) DO NOTHING`,
     )
     .bind(input.id, person, input.workoutId, input.revisionId, input.finishedAt, input.comment ?? null, now, tag?.programId ?? null, tag?.slotId ?? null)
@@ -59,7 +61,10 @@ export async function recordSession(db: D1Database, person: string, input: Sessi
   return { error: revision ? "unknown_program" : "revision_mismatch" };
 }
 
-/** Newest first. `since` is an ISO date or datetime compared against finished_at. */
+/**
+ * Newest first. `since` is an ISO date or datetime (the caller has checked it parses); it goes through the same
+ * normalizeInstant as finished_at on the way in, so the string comparison is an instant comparison.
+ */
 export async function listSessions(db: D1Database, filter: { person?: string; workoutId?: string; programId?: string; since?: string; limit: number }): Promise<Session[]> {
   const { results } = await db
     .prepare(
@@ -67,7 +72,7 @@ export async function listSessions(db: D1Database, filter: { person?: string; wo
          AND (?5 IS NULL OR program_id = ?5)
        ORDER BY finished_at DESC, id DESC LIMIT ?4`,
     )
-    .bind(filter.person ?? null, filter.workoutId ?? null, filter.since ?? null, filter.limit, filter.programId ?? null)
+    .bind(filter.person ?? null, filter.workoutId ?? null, filter.since === undefined ? null : normalizeInstant(filter.since), filter.limit, filter.programId ?? null)
     .all<SessionRow>();
   return results.map(toSession);
 }

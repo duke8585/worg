@@ -5,15 +5,17 @@
  * Lighter than workoutStore on purpose (decisions.md "Programs"): no draft, publish or revisions, and every write is ONE
  * statement guarded on the version the caller read:
  *   UPDATE programs SET doc = ?, version = version + 1, ... WHERE id = ?1 AND version = ?expected
- * `changes = 0` means someone else wrote first: { ok:false, reason:"conflict", current }. With a single statement there
- * are no companion statements for a loser to run, so no write_token.
+ * No row back means someone else wrote first: { ok:false, reason:"conflict", current }. With a single statement there
+ * are no companion statements for a loser to run, so no write_token. Writes answer with the row the statement itself
+ * wrote (RETURNING *), never a later read: a read after the write could return a concurrent writer's version as this
+ * caller's ack, and its next op would then pass the guard against a doc it never saw.
  */
 import { buildProgramDoc, applyProgramOps, type ProgramOp, type ProgramOpError } from "../shared/program/ops";
 import { type ProgramDoc, type ProgramDocInput, readProgramDoc, type SlotId } from "../shared/program/doc";
-import { slotsUsing } from "../shared/program/progress";
-import { StoredDocError } from "../shared/workout/upcast";
-import { freeSlug, slugify } from "./exercises";
-import type { Actor } from "./workouts";
+import { type Availability, availabilityOf, slotLabel, slotsUsing } from "../shared/program/progress";
+import { parseStored } from "../shared/storedDoc";
+import { insertWithFreeSlug, slugify } from "./exercises";
+import type { Actor, WorkoutStore, WorkoutView } from "./workouts";
 
 export type ProgramView = {
   id: string;
@@ -33,8 +35,8 @@ export type ProgramWrite =
   | { ok: false; reason: "not_found" }
   | { ok: false; reason: "invalid_op"; error: ProgramOpError };
 
-/** A program that has a slot pointing at a given workout, and which slots. */
-export type ProgramUse = { id: string; name: string; slots: { id: SlotId; label: string | null }[] };
+/** A program that has a slot pointing at a given workout, and which slots (`label`: progress.ts slotLabel). */
+export type ProgramUse = { id: string; name: string; slots: { id: SlotId; label: string }[] };
 
 export type ProgramStore = {
   get(id: string): Promise<ProgramView | null>;
@@ -54,15 +56,7 @@ export type ProgramStore = {
 type Row = { id: string; doc: string; version: number; created_by: string; created_at: string; updated_by: string; updated_at: string; archived_at: string | null };
 
 /** The only path from programs.doc to a ProgramDoc: JSON.parse, then readProgramDoc (upcast + validate). */
-function stored(json: string): ProgramDoc {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(json);
-  } catch {
-    throw new StoredDocError("stored program is not JSON", undefined);
-  }
-  return readProgramDoc(raw);
-}
+const stored = (json: string): ProgramDoc => parseStored(json, readProgramDoc, "program");
 
 const toView = (r: Row): ProgramView => ({
   id: r.id,
@@ -81,6 +75,26 @@ export async function knownWorkoutIds(db: D1Database): Promise<ReadonlySet<strin
   return new Set(results.map((r) => r.id));
 }
 
+/**
+ * SQL condition: program `program` has allocated slot id `slot` at some point (`s<n>` with n <= slotSeq; ids are never
+ * reused, so a removed slot still counts). Lives here because it reads the doc shape this module writes; the sessions
+ * INSERT guard (worker/sessions.ts) embeds it. `program` and `slot` are SQL parameter names like "?8".
+ */
+export const slotAllocated = (program: string, slot: string): string =>
+  `EXISTS (SELECT 1 FROM programs WHERE id = ${program} AND CAST(substr(${slot}, 2) AS INTEGER) <= json_extract(doc, '$.slotSeq'))`;
+
+/**
+ * Runnable or why not (progress.ts availabilityOf) for every workout in `views` and every workout a slot of `programs`
+ * points at. Slot workouts `views` does not hold (archived ones: the live lists leave them out) are read by id. The one
+ * worker source of availability: the snapshot and MCP both call it.
+ */
+export async function slotAvailability(store: WorkoutStore, programs: readonly { doc: ProgramDoc }[], views: readonly WorkoutView[] = []): Promise<Map<string, Availability>> {
+  const byId = new Map(views.map((v) => [v.id, v]));
+  const missing = [...new Set(programs.flatMap((p) => p.doc.slots.map((s) => s.workout)))].filter((id) => !byId.has(id));
+  for (const v of await Promise.all(missing.map((id) => store.get(id)))) if (v) byId.set(v.id, v);
+  return new Map([...byId].map(([id, v]) => [id, availabilityOf(v)]));
+}
+
 export function programStore(db: D1Database, actor: Actor, knownWorkouts: () => Promise<ReadonlySet<string>>): ProgramStore {
   const now = (): string => new Date().toISOString();
   const row = (id: string): Promise<Row | null> => db.prepare("SELECT * FROM programs WHERE id = ?1").bind(id).first<Row>();
@@ -93,13 +107,15 @@ export function programStore(db: D1Database, actor: Actor, knownWorkouts: () => 
     return results.map(toView).sort((a, b) => a.doc.name.localeCompare(b.doc.name) || a.id.localeCompare(b.id));
   };
 
-  /** One guarded UPDATE; the fresh view, or a conflict carrying it. */
-  async function write(id: string, expectedVersion: number, set: string, binds: unknown[]): Promise<{ won: boolean; view: ProgramView }> {
-    const res = await db
-      .prepare(`UPDATE programs SET ${set}, version = version + 1, updated_by = ?3, updated_at = ?4 WHERE id = ?1 AND version = ?2`)
+  /** One guarded UPDATE answering with the row it wrote; on a lost race, a conflict carrying the current row. */
+  async function write(id: string, expectedVersion: number, set: string, binds: unknown[]): Promise<ProgramWrite & ({ ok: true } | { reason: "conflict" | "not_found" })> {
+    const written = await db
+      .prepare(`UPDATE programs SET ${set}, version = version + 1, updated_by = ?3, updated_at = ?4 WHERE id = ?1 AND version = ?2 RETURNING *`)
       .bind(id, expectedVersion, actor.user, now(), ...binds)
-      .run();
-    return { won: res.meta.changes === 1, view: (await get(id))! };
+      .first<Row>();
+    if (written) return { ok: true, view: toView(written) };
+    const current = await get(id);
+    return current ? { ok: false, reason: "conflict", current } : { ok: false, reason: "not_found" };
   }
 
   /** Archive and unarchive: idempotent, then the version check. */
@@ -108,8 +124,7 @@ export function programStore(db: D1Database, actor: Actor, knownWorkouts: () => 
     if (!r) return { ok: false, reason: "not_found" };
     if ((r.archived_at !== null) === archived) return { ok: true, view: toView(r) };
     if (r.version !== expectedVersion) return { ok: false, reason: "conflict", current: toView(r) };
-    const w = await write(id, expectedVersion, "archived_at = ?5", [archived ? now() : null]);
-    return w.won ? { ok: true, view: w.view } : { ok: false, reason: "conflict", current: w.view };
+    return write(id, expectedVersion, "archived_at = ?5", [archived ? now() : null]);
   }
 
   return {
@@ -119,30 +134,22 @@ export function programStore(db: D1Database, actor: Actor, knownWorkouts: () => 
     async usedBy(workoutId) {
       return (await list()).flatMap((p) => {
         const slots = slotsUsing(p.doc, workoutId);
-        return slots.length === 0 ? [] : [{ id: p.id, name: p.doc.name, slots: slots.map((s) => ({ id: s.id, label: s.label ?? null })) }];
+        return slots.length === 0 ? [] : [{ id: p.id, name: p.doc.name, slots: slots.map((s) => ({ id: s.id, label: slotLabel(p.doc, s) })) }];
       });
     },
 
     async create(input) {
       const res = buildProgramDoc(input, await knownWorkouts());
       if (!res.ok) return { ok: false, reason: "invalid_op", error: res.error };
-      const base = slugify(res.doc.name) || "program";
-      for (let attempt = 0; ; attempt++) {
-        const { results } = await db.prepare("SELECT id FROM programs WHERE id = ?1 OR id LIKE ?1 || '-%'").bind(base).all<{ id: string }>();
-        const id = freeSlug(base, new Set(results.map((r) => r.id)));
+      let inserted: Row | null = null;
+      await insertWithFreeSlug(db, "programs", slugify(res.doc.name) || "program", async (id) => {
         const at = now();
-        try {
-          await db
-            .prepare("INSERT INTO programs (id, doc, version, created_by, created_at, updated_by, updated_at) VALUES (?1, ?2, 1, ?3, ?4, ?3, ?4)")
-            .bind(id, JSON.stringify(res.doc), actor.user, at)
-            .run();
-        } catch (e) {
-          // Two creates of the same name raced for one id: pick again.
-          if (attempt < 2 && String(e).includes("UNIQUE constraint failed")) continue;
-          throw e;
-        }
-        return { ok: true, view: (await get(id))!, created: res.created };
-      }
+        inserted = await db
+          .prepare("INSERT INTO programs (id, doc, version, created_by, created_at, updated_by, updated_at) VALUES (?1, ?2, 1, ?3, ?4, ?3, ?4) RETURNING *")
+          .bind(id, JSON.stringify(res.doc), actor.user, at)
+          .first<Row>();
+      });
+      return { ok: true, view: toView(inserted!), created: res.created };
     },
 
     async edit(id, expectedVersion, ops) {
@@ -154,7 +161,7 @@ export function programStore(db: D1Database, actor: Actor, knownWorkouts: () => 
       if (!res.ok) return { ok: false, reason: "invalid_op", error: res.error };
       if (JSON.stringify(res.doc) === JSON.stringify(view.doc)) return { ok: true, view, created: res.created, removed: res.removed };
       const w = await write(id, expectedVersion, "doc = ?5", [JSON.stringify(res.doc)]);
-      return w.won ? { ok: true, view: w.view, created: res.created, removed: res.removed } : { ok: false, reason: "conflict", current: w.view };
+      return w.ok ? { ...w, created: res.created, removed: res.removed } : w;
     },
 
     archive: (id, expectedVersion) => setArchived(id, expectedVersion, true),

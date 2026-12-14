@@ -10,21 +10,21 @@
  *   at an archived or unpublished workout stays valid, and is skipped at read time (progress.ts).
  */
 import { z } from "zod";
-import { NOTES_MARKDOWN } from "../markdown";
 import {
   emptyProgram,
+  LabelSchema,
   MAX_SLOTS,
+  meta,
   type ProgramDoc,
   type ProgramDocInput,
   ProgramDocInputSchema,
   ProgramDocSchema,
-  ProgramModeSchema,
-  RHYTHM_DESCRIPTION,
   type Slot,
   type SlotId,
   SlotIdSchema,
   type SlotInput,
   SlotInputSchema,
+  WorkoutIdSchema,
 } from "./doc";
 
 /** Position in the slot list. Omitted = append. Out of range is clamped, as in workout ops. */
@@ -34,10 +34,10 @@ export const ProgramOpSchema = z.discriminatedUnion("op", [
   /** `null` clears rhythm or notes. */
   z.object({
     op: z.literal("setMeta"),
-    name: z.string().trim().min(1).max(80).optional(),
-    rhythm: z.string().trim().min(1).max(200).describe(RHYTHM_DESCRIPTION).nullable().optional(),
-    notes: z.string().max(4000).describe(NOTES_MARKDOWN).nullable().optional(),
-    mode: ProgramModeSchema.optional(),
+    name: meta.name.optional(),
+    rhythm: meta.rhythm.nullable().optional(),
+    notes: meta.notes.nullable().optional(),
+    mode: meta.mode.optional(),
   }),
   /** Also "repeat these weeks": the same workout ids again, each slot getting a fresh id. */
   z.object({ op: z.literal("addSlots"), slots: z.array(SlotInputSchema).min(1).max(MAX_SLOTS), at: At }),
@@ -47,8 +47,8 @@ export const ProgramOpSchema = z.discriminatedUnion("op", [
   z.object({
     op: z.literal("updateSlot"),
     slotId: SlotIdSchema,
-    workout: z.string().min(1).max(80).optional(),
-    label: z.string().trim().min(1).max(24).nullable().optional(),
+    workout: WorkoutIdSchema.optional(),
+    label: LabelSchema.nullable().optional(),
   }),
 ]);
 export type ProgramOp = z.infer<typeof ProgramOpSchema>;
@@ -118,21 +118,23 @@ function findSlot(d: ProgramDoc, id: string): Slot {
   return slot;
 }
 
-/** Sets `key` to `value`, or deletes it for null. undefined leaves it alone. */
-function merged<T extends object>(target: T, patch: Record<string, unknown>): T {
-  const out = { ...target } as Record<string, unknown>;
-  for (const [k, v] of Object.entries(patch)) {
-    if (v === null) delete out[k];
-    else if (v !== undefined) out[k] = v;
-  }
-  return out as T;
-}
+/** An optional field after a patch: undefined keeps it, null clears it, a value replaces it. */
+const patched = <K extends string, V>(key: K, current: V | undefined, next: V | null | undefined): { [k in K]?: V } => {
+  const v = next === undefined ? current : next === null ? undefined : next;
+  return (v === undefined ? {} : { [key]: v }) as { [k in K]?: V };
+};
 
 function applyOne(d: ProgramDoc, op: ProgramOp, created: SlotId[], brought: string[]): ProgramDoc {
   switch (op.op) {
     case "setMeta": {
-      const { op: _, ...patch } = op;
-      return merged(d, patch);
+      const { rhythm: _r, notes: _n, ...rest } = d;
+      return {
+        ...rest,
+        ...(op.name === undefined ? {} : { name: op.name }),
+        ...(op.mode === undefined ? {} : { mode: op.mode }),
+        ...patched("rhythm", d.rhythm, op.rhythm),
+        ...patched("notes", d.notes, op.notes),
+      };
     }
     case "addSlots": {
       let seq = d.slotSeq;
@@ -160,7 +162,8 @@ function applyOne(d: ProgramDoc, op: ProgramOp, created: SlotId[], brought: stri
     case "updateSlot": {
       const slot = findSlot(d, op.slotId);
       if (op.workout !== undefined) brought.push(op.workout);
-      const next = merged(slot, { workout: op.workout, label: op.label });
+      const { label: _, ...rest } = slot;
+      const next: Slot = { ...rest, ...(op.workout === undefined ? {} : { workout: op.workout }), ...patched("label", slot.label, op.label) };
       return { ...d, slots: d.slots.map((s) => (s === slot ? next : s)) };
     }
     default:

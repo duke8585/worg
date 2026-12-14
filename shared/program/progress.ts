@@ -8,8 +8,10 @@
  *   - Only runs of slots still in the doc count; a run of a removed slot moves nothing.
  *   - A slot whose workout cannot be played (archived, never published) is skipped with a reason, never a dead end.
  *   - loop wraps around; once is finished after its last slot.
+ *   - A finished once program restarts by running its first runnable slot again (`restart`): that run is the newest,
+ *     so it becomes the anchor and the walk continues from there. No reset marker is needed.
  */
-import type { ProgramDoc, Slot } from "./doc";
+import type { ProgramDoc, ProgramTag, Slot } from "./doc";
 
 /** A tagged session reduced to what progress needs. Server rows and runs the device just recorded both become this. */
 export type ProgramRun = { sessionId: string; programId: string; slotId: string; finishedAt: string };
@@ -23,16 +25,16 @@ export type Workouts = ReadonlyMap<string, Availability>;
 
 export type SkippedSlot = { slot: Slot; reason: SkipReason };
 
+/** A slot that can be launched now, with the workout it plays. */
+export type Launch = { slot: Slot; index: number; workout: { id: string; name: string; revisionId: number } };
+
 export type NextUp =
-  /** `workout` is ready to launch; `last` is the run the position hangs on (null = never started). */
-  | { state: "next"; slot: Slot; index: number; workout: { id: string; name: string; revisionId: number }; last: ProgramRun | null; skipped: SkippedSlot[] }
-  /** mode "once" and the walk ran off the end. Running any slot again (e.g. the first) restarts from there. */
-  | { state: "finished"; last: ProgramRun; skipped: SkippedSlot[] }
+  /** `last` is the run the position hangs on (null = never started). */
+  | ({ state: "next"; last: ProgramRun | null; skipped: SkippedSlot[] } & Launch)
+  /** mode "once" and the walk ran off the end. `restart`: the first runnable slot; running it (tagged) starts the plan over. */
+  | { state: "finished"; last: ProgramRun; skipped: SkippedSlot[]; restart: Launch | null }
   /** No slots, or none runnable. */
   | { state: "empty"; last: ProgramRun | null; skipped: SkippedSlot[] };
-
-/** One ISO precision (ms, `toISOString()`), so finished_at compares correctly as text in SQL. Throws on an invalid date. */
-export const normalizeInstant = (iso: string): string => new Date(iso).toISOString();
 
 /** The total order of runs: finishedAt as an instant, then session id. Negative when `a` is older. */
 export function compareRuns(a: ProgramRun, b: ProgramRun): number {
@@ -63,50 +65,60 @@ export function nextUp(programId: string, doc: ProgramDoc, runs: readonly Progra
   let i = last ? doc.slots.findIndex((s) => s.id === last.slotId) + 1 : 0;
   for (let steps = 0; steps < n; steps++, i++) {
     if (i >= n) {
-      if (doc.mode === "once" && last) return { state: "finished", last, skipped };
+      if (doc.mode === "once" && last) return { state: "finished", last, skipped, restart: firstRunnable(doc, workouts) };
       i = 0;
     }
-    const slot = doc.slots[i]!;
-    const a = workouts.get(slot.workout);
-    if (a?.runnable) return { state: "next", slot, index: i, workout: { id: slot.workout, name: a.name, revisionId: a.revisionId }, last, skipped };
-    skipped.push({ slot, reason: a ? a.reason : "missing" });
+    const launch = launchable(doc, i, workouts);
+    if ("workout" in launch) return { state: "next", ...launch, last, skipped };
+    skipped.push(launch);
   }
   return { state: "empty", last, skipped };
 }
 
+function launchable(doc: ProgramDoc, index: number, workouts: Workouts): Launch | SkippedSlot {
+  const slot = doc.slots[index]!;
+  const a = workouts.get(slot.workout);
+  if (a?.runnable) return { slot, index, workout: { id: slot.workout, name: a.name, revisionId: a.revisionId } };
+  return { slot, reason: a ? a.reason : "missing" };
+}
+
+function firstRunnable(doc: ProgramDoc, workouts: Workouts): Launch | null {
+  for (let i = 0; i < doc.slots.length; i++) {
+    const launch = launchable(doc, i, workouts);
+    if ("workout" in launch) return launch;
+  }
+  return null;
+}
+
 export type ProgramEntry = { id: string; doc: ProgramDoc };
-export type BoardEntry = { programId: string; name: string; rhythm: string | null; next: NextUp; /** newest run of a current slot; null = never started */ lastRunAt: string | null };
+export type BoardEntry<P extends ProgramEntry = ProgramEntry> = { program: P; next: NextUp };
+
+/** Newest run of a current slot; null = never started. */
+export const lastRunAt = (e: BoardEntry): string | null => e.next.last?.finishedAt ?? null;
 
 /**
  * "What's next for me?" for every program in one call: the Programs page and MCP list_programs. Most due first: the
  * program trained longest ago, then never-started ones by name. Leaving archived programs out is the caller's job.
  */
-export function whatsNext(programs: readonly ProgramEntry[], runs: readonly ProgramRun[], workouts: Workouts): BoardEntry[] {
-  const board = programs.map((p): BoardEntry => {
-    const next = nextUp(p.id, p.doc, runs, workouts);
-    return { programId: p.id, name: p.doc.name, rhythm: p.doc.rhythm ?? null, next, lastRunAt: next.last?.finishedAt ?? null };
-  });
+export function whatsNext<P extends ProgramEntry>(programs: readonly P[], runs: readonly ProgramRun[], workouts: Workouts): BoardEntry<P>[] {
+  const board = programs.map((program) => ({ program, next: nextUp(program.id, program.doc, runs, workouts) }));
+  const byName = (a: BoardEntry<P>, b: BoardEntry<P>) => a.program.doc.name.localeCompare(b.program.doc.name);
   return board.sort((a, b) => {
-    if (a.lastRunAt === null || b.lastRunAt === null) return a.lastRunAt === b.lastRunAt ? a.name.localeCompare(b.name) : a.lastRunAt === null ? 1 : -1;
-    return Date.parse(a.lastRunAt) - Date.parse(b.lastRunAt) || a.name.localeCompare(b.name);
+    const [la, lb] = [lastRunAt(a), lastRunAt(b)];
+    if (la === null || lb === null) return la === lb ? byName(a, b) : la === null ? 1 : -1;
+    return Date.parse(la) - Date.parse(lb) || byName(a, b);
   });
 }
-
-/** The tag a session carries: "this run filled that slot of that program". */
-export type ProgramTag = { programId: string; slotId: string };
 
 /**
  * The tag for a run started OUTSIDE a program (from the workout list). Never guesses: exactly one program whose next slot
- * plays `workoutId` gives its tag; none or several give null. The finish screen shows it as a removable chip.
+ * plays `workoutId` gives its tag; none or several give null. A finished program has no next slot, so it never claims a
+ * run this way; its restart is explicit (NextUp.restart). The finish screen shows the tag as a removable chip.
  */
 export function tagFor(workoutId: string, board: readonly BoardEntry[]): ProgramTag | null {
-  const hits = board.flatMap((e) => (e.next.state === "next" && e.next.workout.id === workoutId ? [{ programId: e.programId, slotId: e.next.slot.id }] : []));
+  const hits = board.flatMap((e) => (e.next.state === "next" && e.next.workout.id === workoutId ? [{ programId: e.program.id, slotId: e.next.slot.id }] : []));
   return hits.length === 1 ? hits[0]! : null;
 }
-
-/** A session (stored, or just recorded on this device) as a run; null when it carries no tag. */
-export const runOf = (s: { id: string; finishedAt: string; program?: ProgramTag | undefined }): ProgramRun | null =>
-  s.program ? { sessionId: s.id, programId: s.program.programId, slotId: s.program.slotId, finishedAt: s.finishedAt } : null;
 
 /** Server runs plus runs this device recorded since, each session once. Order does not matter to nextUp. */
 export function mergeRuns(server: readonly ProgramRun[], local: readonly ProgramRun[]): ProgramRun[] {

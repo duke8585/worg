@@ -3,7 +3,7 @@ import type { WorkoutDoc, WorkoutDocInput } from "../../shared/workout/doc";
 import { indexRows } from "../../shared/workout/derive";
 import { UPPER_A } from "../../shared/workout/examples";
 import type { EditOp } from "../../shared/workout/ops";
-import { NewerDocError } from "../../shared/workout/upcast";
+import { NewerDocError } from "../../shared/storedDoc";
 import { type WorkoutStore, type WorkoutView, workoutStore, type WriteResult } from "../../worker/workouts";
 import { LIB } from "../shared/fixtures";
 import { type Local, resetDb, seedLibrary, startLocal } from "./miniflare";

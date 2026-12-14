@@ -8,18 +8,18 @@ import { ExerciseFilterSchema, findExercises } from "../shared/fillers";
 import { ExerciseInputSchema, type Library } from "../shared/exercise";
 import { ProgramDocInputSchema } from "../shared/program/doc";
 import { ProgramOpSchema } from "../shared/program/ops";
-import { type Availability, availabilityOf, currentRuns } from "../shared/program/progress";
+import { currentRuns } from "../shared/program/progress";
 import { SessionInputSchema } from "../shared/session";
 import { WorkoutDocInputSchema } from "../shared/workout/doc";
 import { EditOpSchema } from "../shared/workout/ops";
-import { NewerDocError, StoredDocError } from "../shared/workout/upcast";
+import { NewerDocError, StoredDocError } from "../shared/storedDoc";
 import { type AuthEnv, authRoutes, devLoginEnabled, PUBLIC_PATHS, renewedSessionCookie, requestUser, unauthenticated } from "./auth";
 import { archiveExercise, createExercise, type ExerciseWrite, getExercise, loadLibrary, replaceExercise, unarchiveExercise } from "./exercises";
 import type { User } from "./session";
 import { seed } from "./seed";
-import { knownWorkoutIds, type ProgramStore, type ProgramWrite, programStore } from "./programs";
+import { knownWorkoutIds, type ProgramStore, type ProgramWrite, programStore, slotAvailability } from "./programs";
 import { latestRuns, listSessions, recordSession } from "./sessions";
-import { type WorkoutStore, type WorkoutView, workoutStore, type WriteResult } from "./workouts";
+import { type WorkoutStore, workoutStore, type WriteResult } from "./workouts";
 
 export type Bindings = { DB: D1Database; ASSETS: Fetcher } & AuthEnv;
 type Env = { Bindings: Bindings; Variables: { user: User; library: () => Promise<Library>; store: WorkoutStore; programs: ProgramStore } };
@@ -117,8 +117,8 @@ app.get("/me", (c) => c.json({ user: c.get("user") }));
 
 /**
  * Everything the SPA caches for offline use: the library (archived included, workouts may reference them), every live
- * workout, every live program, the login's newest run per current program slot (`myRuns`), and why a slot's workout
- * cannot be played where the live workouts do not tell (`blocked`: archived ones are not in `workouts`).
+ * workout, every live program, the login's newest run per current program slot (`myRuns`), and `availability`: runnable
+ * or why not for every live workout and every workout a slot points at (worker/programs.ts slotAvailability).
  */
 app.get("/snapshot", async (c) => {
   const store = c.get("store");
@@ -131,15 +131,8 @@ app.get("/snapshot", async (c) => {
     latestRuns(c.env.DB, user),
   ]);
   const workouts = new Map([...published, ...drafts].map((w) => [w.id, w]));
-  const slotWorkouts = new Set(programs.flatMap((p) => p.doc.slots.map((s) => s.workout)));
-  const missing = [...slotWorkouts].filter((id) => !workouts.has(id));
-  const archived = await Promise.all(missing.map((id) => store.get(id)));
-  const blocked: ({ id: string } & Availability)[] = [];
-  for (const w of [...workouts.values(), ...archived.filter((v): v is WorkoutView => v !== null)]) {
-    const a = availabilityOf(w);
-    if (!a.runnable && slotWorkouts.has(w.id)) blocked.push({ id: w.id, ...a });
-  }
-  return c.json({ user, exercises: [...lib.values()], workouts: [...workouts.values()], programs, myRuns: currentRuns(programs, runs), blocked });
+  const availability = await slotAvailability(store, programs, [...workouts.values()]);
+  return c.json({ user, exercises: [...lib.values()], workouts: [...workouts.values()], programs, myRuns: currentRuns(programs, runs), availability: Object.fromEntries(availability) });
 });
 
 // ---------- exercises ----------
@@ -179,10 +172,9 @@ app.get("/workouts", async (c) => {
   return c.json(await c.get("store").list({ layer, exercise: q("exercise"), kind: q("kind"), variant: q("variant"), query: q("q"), includeArchived }));
 });
 
-/** The view plus `usedBy`: the live programs with a slot pointing at it. */
 app.get("/workouts/:id", async (c) => {
   const w = await c.get("store").get(c.req.param("id"));
-  return w ? c.json({ ...w, usedBy: await c.get("programs").usedBy(w.id) }) : c.json({ error: "not_found" }, 404);
+  return w ? c.json(w) : c.json({ error: "not_found" }, 404);
 });
 
 app.post("/workouts", async (c) => {
@@ -209,13 +201,10 @@ app.post("/workouts/:id/discard", async (c) => {
   return written(c, await c.get("store").discardDraft(c.req.param("id"), body.data.expectedVersion));
 });
 
-/** Also answers `usedBy`: programs that now skip this workout's slots until it is restored. */
 app.post("/workouts/:id/archive", async (c) => {
   const body = await parseBody(c, Versioned);
   if (!body.ok) return body.res;
-  const r = await c.get("store").archive(c.req.param("id"), body.data.expectedVersion);
-  if (!r.ok) return written(c, r);
-  return c.json({ workout: r.view, usedBy: await c.get("programs").usedBy(r.view.id) });
+  return written(c, await c.get("store").archive(c.req.param("id"), body.data.expectedVersion));
 });
 
 app.post("/workouts/:id/unarchive", async (c) => {
@@ -273,7 +262,9 @@ app.post("/programs/:id/unarchive", async (c) => {
 app.get("/sessions", async (c) => {
   const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 50) || 50, 1), 200);
   const q = (k: string) => c.req.query(k);
-  return c.json(await listSessions(c.env.DB, { person: q("person"), workoutId: q("workout_id"), programId: q("program_id"), since: q("since"), limit }));
+  const since = q("since");
+  if (since !== undefined && Number.isNaN(Date.parse(since))) return c.json({ error: "validation", issues: [{ path: "since", message: "a date or datetime" }] }, 400);
+  return c.json(await listSessions(c.env.DB, { person: q("person"), workoutId: q("workout_id"), programId: q("program_id"), since, limit }));
 });
 
 const RECORD_ERRORS = {

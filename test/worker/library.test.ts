@@ -135,6 +135,9 @@ describe("sessions", () => {
     expect(await at({ limit: 10 })).toEqual(["bob 11-25", "bob 11-20", "alice 11-01"]);
     expect(await at({ person: "alice", limit: 10 })).toEqual(["alice 11-01"]);
     expect(await at({ since: "2026-11-21", limit: 10 })).toEqual(["bob 11-25"]);
+    // since goes through the same normalizer as finishedAt: without ms (or with an offset) it is the same instant.
+    expect(await at({ since: "2026-11-20T08:00:00Z", limit: 10 })).toEqual(["bob 11-25", "bob 11-20"]);
+    expect(await at({ since: "2026-11-20T09:00:00+01:00", limit: 10 })).toEqual(["bob 11-25", "bob 11-20"]);
     expect(await at({ workoutId: "nope", limit: 10 })).toEqual([]);
     expect(await at({ limit: 1 })).toEqual(["bob 11-25"]);
     expect((await listSessions(db, { person: "alice", limit: 1 }))[0]).not.toHaveProperty("comment");
