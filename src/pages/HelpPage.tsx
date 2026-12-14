@@ -47,7 +47,7 @@ export function HelpPage() {
 }
 
 function DemoCard({ demo, doc, legend }: { demo: Demo; doc: WorkoutDoc; legend: boolean }) {
-  const segments = useMemo(() => compileProgram(doc, DEMO_LIBRARY).segments, [doc]);
+  const segments = useMemo(() => compileProgram(doc, DEMO_LIBRARY, 0).segments, [doc]);
   const entry = GLOSSARY[demo.glossary];
   const block = doc.blocks[0]!;
   // A block whose segments carry a chain (pyramid, drop) is shown as its ladder; everything else as its timeline.
