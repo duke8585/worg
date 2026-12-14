@@ -119,7 +119,8 @@ app.get("/me", (c) => c.json({ user: c.get("user") }));
  * Everything the SPA caches for offline use: the library (archived included, workouts may reference them), every live
  * workout, every live program, the login's newest run per current program slot (`myRuns`), and `availability`: runnable
  * or why not for every live workout and every workout a slot points at (worker/programs.ts slotAvailability).
- * `myRuns` and `availability` cover archived programs too, so restoring one shows the right next slot at once.
+ * `myRuns` and `availability` cover archived programs too, so restoring one shows the right next slot at once;
+ * `archivedPrograms` (ids and versions) lets the SPA ignore an edit ack older than an archive made elsewhere.
  */
 app.get("/snapshot", async (c) => {
   const store = c.get("store");
@@ -139,6 +140,7 @@ app.get("/snapshot", async (c) => {
     exercises: [...lib.values()],
     workouts: [...workouts.values()],
     programs,
+    archivedPrograms: everyProgram.filter((p) => p.archivedAt !== null).map((p) => ({ id: p.id, version: p.version })),
     myRuns: currentRuns(everyProgram, runs),
     availability: Object.fromEntries(availability),
   });

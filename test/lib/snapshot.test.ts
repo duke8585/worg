@@ -11,7 +11,15 @@ const program = (version: number, archivedAt: string | null = null) => ({
   updatedBy: "alice",
   archivedAt,
 });
-const wire = (programs: unknown[]) => ({ user: "alice", exercises: [], workouts: [], programs, myRuns: [], availability: {} });
+const wire = (programs: unknown[], archivedPrograms: { id: string; version: number }[] = []) => ({
+  user: "alice",
+  exercises: [],
+  workouts: [],
+  programs,
+  archivedPrograms,
+  myRuns: [],
+  availability: {},
+});
 
 /** fetch that answers each call when the test says so. */
 function deferredFetch() {
@@ -96,20 +104,32 @@ describe("snapshot ordering", () => {
     expect(programIds()).toEqual([]);
   });
 
-  it("a superseded load settles with the newest one, so its caller sees the latest state", async () => {
+  it("a superseded load settles with the newest one, also while its own fetch never answers", async () => {
     const f = deferredFetch();
     vi.stubGlobal("fetch", f.fetch);
     const a = mod.loadSnapshot();
     const b = mod.loadSnapshot();
-    f.answer(0, wire([program(1)])); // a answers first but is superseded
     let aDone = false;
     void a.then(() => (aDone = true));
     await flush();
     expect(aDone).toBe(false);
-    f.answer(1, wire([program(2)]));
+    f.answer(1, wire([program(2)])); // a's own fetch stays unanswered
     await a;
     expect(programIds()).toEqual(["upper@2"]);
     await b;
+  });
+
+  it("a delayed ack does not bring back a program a refresh shows archived elsewhere", async () => {
+    const f = deferredFetch();
+    vi.stubGlobal("fetch", f.fetch);
+    const first = mod.loadSnapshot();
+    f.answer(0, wire([program(1)]));
+    await first;
+    const refresh = mod.loadSnapshot();
+    f.answer(1, wire([], [{ id: "upper", version: 3 }])); // another device archived it at v3
+    await refresh;
+    mod.setProgram(mod.readProgram(program(2))); // this device's v2 edit ack, late
+    expect(programIds()).toEqual([]);
   });
 
   it("workout acks never move a workout back; a local write keeps the stale notice", async () => {
@@ -133,8 +153,6 @@ describe("snapshot ordering", () => {
     };
     mod.setWorkout(view(5, null)); // restored, v5
     mod.setWorkout(view(4, "2026-12-14T12:00:00.000Z")); // the archive ack, late
-    expect(runnable()).toEqual(["upper-a@5"]);
-    mod.setHasDraft("upper-a", true, 3);
     expect(runnable()).toEqual(["upper-a@5"]);
 
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));

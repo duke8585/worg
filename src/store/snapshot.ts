@@ -37,6 +37,8 @@ type Wire = {
   /** Live workouts, published and draft-only; only the published ones are runnable. */
   workouts: { id: string; version: number; createdAt: string; published: { revisionId: number; doc: unknown; publishedAt: string } | null; draft: unknown }[];
   programs: WireProgram[];
+  /** Archived programs' versions only: an ack older than an archive made elsewhere must not bring the program back. */
+  archivedPrograms: { id: string; version: number }[];
   myRuns: ProgramRun[];
   availability: Record<string, Availability>;
 };
@@ -90,8 +92,13 @@ export const snapshot = signal<SnapshotState>({ status: "loading" });
  */
 let writes = 0;
 let loads = 0;
-/** The newest fetch: a superseded one resolves when this one has settled, so callers always see the latest state. */
-let latest: Promise<void> = Promise.resolve();
+/** Callers of loads not yet settled. Any load that settles (applied, or the newest one failing) releases them all. */
+let waiting: (() => void)[] = [];
+const settleAll = (): void => {
+  const w = waiting;
+  waiting = [];
+  for (const resolve of w) resolve();
+};
 
 /** A local change to the data. A failed-refresh notice stays: only a successful load clears it. */
 function put(data: Snapshot): void {
@@ -111,29 +118,30 @@ const seen = (kind: keyof typeof versions, id: string, version: number): boolean
   return true;
 };
 
+/** Resolves once the newest load has settled, so a caller reading the snapshot afterwards sees the latest state. */
 export function loadSnapshot(): Promise<void> {
-  const p = fetchSnapshot(++loads, writes);
-  latest = p;
-  return p;
+  const done = new Promise<void>((resolve) => waiting.push(resolve));
+  void fetchSnapshot(++loads, writes);
+  return done;
 }
 
 async function fetchSnapshot(load: number, writesAtStart: number): Promise<void> {
   try {
     const { body } = await api<Wire>("/snapshot");
-    if (load !== loads) return latest;
-    if (writesAtStart !== writes) return loadSnapshot();
+    if (load !== loads) return;
+    if (writesAtStart !== writes) return fetchSnapshot(++loads, writes);
     const workouts = body.workouts
       .filter((w) => w.published !== null)
       .map((w) => ({ id: w.id, version: w.version, revisionId: w.published!.revisionId, doc: readDoc(w.published!.doc), createdAt: w.createdAt, publishedAt: w.published!.publishedAt, hasDraft: w.draft !== null }))
       .sort((a, b) => a.doc.name.localeCompare(b.doc.name));
     const programs = body.programs.map(readProgram);
-    for (const p of programs) seen("program", p.id, p.version);
+    for (const p of [...programs, ...body.archivedPrograms]) seen("program", p.id, p.version);
     for (const w of body.workouts) seen("workout", w.id, w.version);
     const availability = new Map(Object.entries(body.availability));
     writes++;
     snapshot.set({ status: "ready", data: { user: body.user, library: libraryOf(body.exercises), workouts, programs, myRuns: mergeRuns(body.myRuns, recorded), availability } });
   } catch (e) {
-    if (load !== loads) return latest;
+    if (load !== loads) return;
     // A failed refresh keeps the data the page already shows and says so (App's notice); only a first load has
     // nothing to fall back to. A newer build is a reload, not a retry, in both cases.
     const message = e instanceof Error ? e.message : String(e);
@@ -141,15 +149,7 @@ async function fetchSnapshot(load: number, writesAtStart: number): Promise<void>
     if (s.status === "ready") snapshot.set({ ...s, stale: { message, newer: isNewerDoc(e) } });
     else snapshot.set({ status: "error", message, newer: isNewerDoc(e) });
   }
-}
-
-/** The builder's confirmed saves keep the run list's draft flag and version current without refetching the snapshot. */
-export function setHasDraft(id: string, hasDraft: boolean, version: number): void {
-  const s = snapshot.get();
-  if (s.status !== "ready" || !seen("workout", id, version)) return;
-  const w = s.data.workouts.find((x) => x.id === id);
-  if (!w || (w.hasDraft === hasDraft && w.version === version)) return;
-  put({ ...s.data, workouts: s.data.workouts.map((x) => (x === w ? { ...x, hasDraft, version } : x)) });
+  settleAll();
 }
 
 /**

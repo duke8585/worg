@@ -249,6 +249,7 @@ describe("REST", () => {
     // Archived: not in `programs`, but its runs and slot workouts are, so a restore shows the right next slot at once.
     const archivedSnap = await body(await call("/api/snapshot"));
     expect(archivedSnap.programs).toEqual([]);
+    expect(archivedSnap.archivedPrograms).toEqual([{ id: "upper", version: 3 }]);
     expect(archivedSnap.myRuns).toEqual([{ sessionId: s.id, programId: "upper", slotId: "s1", finishedAt: "2026-12-12T18:40:00.000Z" }]);
     expect(Object.keys(archivedSnap.availability)).toEqual(["upper-a"]);
     expect((await body(await call("/api/programs?include_archived=true"))).map((p: { id: string }) => p.id)).toEqual(["upper"]);
