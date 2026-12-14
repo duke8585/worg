@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { useSignal } from "../lib/signal";
+import { readyChoices, readySeconds, setReadySeconds } from "../lib/runPrefs";
 import { appearance, modes, schemes, setMode, setScheme } from "../lib/theme";
 
 const modeLabel = { system: "System", light: "Light", dark: "Dark" } as const;
 const schemeLabel = { teal: "Teal", slate: "Slate", sunset: "Sunset", violet: "Violet" } as const;
 
-/** Header settings popover. Today: light/dark and the color scheme; later settings get their own section. Each swatch carries its own scheme's tokens via data attributes. */
+/** Header settings popover. Light/dark, the color scheme, and the get-ready length. Each swatch carries its own scheme's tokens via data attributes. */
 export function SettingsMenu() {
   const { mode, scheme, resolved } = useSignal(appearance);
+  const ready = useSignal(readySeconds);
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
 
@@ -61,6 +63,14 @@ export function SettingsMenu() {
                   <i className="rest" />
                 </span>
                 {schemeLabel[s]}
+              </button>
+            ))}
+          </div>
+          <span className="settings-head">Get ready</span>
+          <div className="settings-modes">
+            {readyChoices.map((s) => (
+              <button key={s} type="button" className={s === ready ? "on" : undefined} aria-pressed={s === ready} onClick={() => setReadySeconds(s)}>
+                {s === 0 ? "Off" : `${s}s`}
               </button>
             ))}
           </div>

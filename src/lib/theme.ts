@@ -1,4 +1,5 @@
 import { signal } from "./signal";
+import { read, write } from "./storage";
 
 /** Two independent choices: the color scheme, and light/dark (which follows the system unless the user picks one). */
 export const modes = ["system", "light", "dark"] as const;
@@ -10,21 +11,6 @@ export type Appearance = { mode: Mode; scheme: Scheme; resolved: "light" | "dark
 const modeKey = "worg-theme";
 const schemeKey = "worg-scheme";
 const system = window.matchMedia("(prefers-color-scheme: dark)");
-
-const read = (key: string): string | null => {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    // Storage can be unavailable in private browsing.
-    return null;
-  }
-};
-const write = (key: string, value: string | undefined): void => {
-  try {
-    if (value === undefined) localStorage.removeItem(key);
-    else localStorage.setItem(key, value);
-  } catch {}
-};
 
 const savedMode = read(modeKey);
 const savedScheme = read(schemeKey);

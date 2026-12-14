@@ -9,7 +9,7 @@
  *   amrap  -> one countdown over the whole block, showing all items, with a tap round counter
  *   free   -> one countdown-to-target or stopwatch, ends on tap
  *   sets   -> work (no clock, ends on tap "done") then rest (countdown, auto), per set; drops and rounds see sets.ts
- * compileProgram opens every block after the first with a 15s "ready" countdown.
+ * compileProgram opens every block with a "ready" countdown (15s by default, a per-device setting).
  */
 import type { ExerciseId, Library } from "../exercise";
 import type { BlockId } from "../kinds/kind";
@@ -72,7 +72,7 @@ export type Segment = Timing & {
 
 /** A whole published workout as the runner plays it. Blocks keep their boundary for the overview and "skip block". */
 export type Program = {
-  blocks: { blockId: BlockId; title: string; firstSegment: number; segmentCount: number }[];
+  blocks: { blockId: BlockId; title: string; /** The block's own first heading, skipping its get-ready countdown. */ heading: string; firstSegment: number; segmentCount: number }[];
   segments: Segment[];
 };
 
