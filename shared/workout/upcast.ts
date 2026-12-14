@@ -66,12 +66,15 @@ export function readDoc(json: unknown): WorkoutDoc {
   return parsed.data;
 }
 
-/** The step chain alone, over plain JSON; readDoc runs it with the real STEPS. Exported so the chain is testable with fake steps. */
-export function upcast(json: unknown, steps: Readonly<Record<number, (doc: Json) => Json>>, target: number): Json {
-  if (typeof json !== "object" || json === null || Array.isArray(json)) throw new StoredDocError("stored workout is not an object", undefined);
+/**
+ * The step chain alone, over plain JSON; readDoc runs it with the real STEPS. Exported so the chain is testable with fake steps,
+ * and shared by every stored doc aggregate (readProgramDoc in shared/program/doc.ts); `noun` names the aggregate in errors.
+ */
+export function upcast(json: unknown, steps: Readonly<Record<number, (doc: Json) => Json>>, target: number, noun = "workout"): Json {
+  if (typeof json !== "object" || json === null || Array.isArray(json)) throw new StoredDocError(`stored ${noun} is not an object`, undefined);
   const v = (json as Json).schemaVersion;
-  if (typeof v !== "number" || !Number.isInteger(v) || v < 1) throw new StoredDocError(`stored workout has no valid schemaVersion (${String(v)})`, v);
-  if (v > target) throw new NewerDocError(`stored workout is schemaVersion ${v}, newer than this app (${target}); reload to update`, v);
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 1) throw new StoredDocError(`stored ${noun} has no valid schemaVersion (${String(v)})`, v);
+  if (v > target) throw new NewerDocError(`stored ${noun} is schemaVersion ${v}, newer than this app (${target}); reload to update`, v);
   let doc = json as Json;
   for (let n = v + 1; n <= target; n++) {
     const step = steps[n];
