@@ -42,6 +42,7 @@ worker/
   workouts.ts *                 workoutStore: the only writer of workouts/revisions/index; OCC batches
   programs.ts                   programStore: the only writer of programs; version-guarded single-statement writes (RETURNING);
                                 slotAvailability, slotAllocated
+  slug.ts                       slugify, freeSlug, insertWithFreeSlug (ids from names, all three stores)
   exercises.ts                  exercise CRUD with updated_at concurrency, archive
   sessions.ts *                 recordSession (insert-once, program tag), listSessions, latestRuns
   mcp.ts *                      tool registrations; descriptions embed kindsReference()
@@ -61,8 +62,8 @@ src/                            SPA (React + idb, like fridge-door)
   builder/useProgramEdit.ts     the same for programs, smaller: local applyProgramOps, ordered batches, conflict reload
   pages/ProgramsPage.tsx        my next slot per program, most due first, Start
   pages/ProgramPage.tsx         next for me + the program editor
-  components/SaveStatus.tsx     SavePill + NoticeBanner, shared by both editors
-  components/program.tsx        runHref, SkippedNote
+  components/SaveStatus.tsx     Notice, SaveStatus, statusOf, SavePill, NoticeBanner: shared by both editors
+  components/program.tsx        runHref, NextLine, StartLink, SkippedNote
   builder/kindEditors.tsx *     per-kind field editors, mapped type over BlockKind (compile error if missing)
   builder/BlockCard.tsx         generic block chrome: drag, add/remove items, filler buttons
   runner/RunPage.tsx            renders player.view(); turns cues and taps into signals
