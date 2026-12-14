@@ -129,9 +129,12 @@ export function takeBatch(m: Machine): { machine: Machine; batch: Batch | null }
 
 export const isIdle = (m: Machine): boolean => m.inflight === null && m.buffer.length === 0;
 
-export function saveStatus(m: Machine): SaveStatus {
-  if (!isIdle(m)) return "saving";
-  if (m.notice?.kind === "conflict") return "conflict";
-  if (m.notice?.kind === "failed") return "error";
+export const saveStatus = (m: Machine): SaveStatus => statusOf(!isIdle(m), m.notice);
+
+/** Saving while anything is unconfirmed; else what the notice says (a rejected op leaves the rest saved). The program editor uses it too. */
+export function statusOf(busy: boolean, notice: Notice | null): SaveStatus {
+  if (busy) return "saving";
+  if (notice?.kind === "conflict") return "conflict";
+  if (notice?.kind === "failed") return "error";
   return "saved";
 }

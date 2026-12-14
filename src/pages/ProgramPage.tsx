@@ -1,20 +1,23 @@
 /**
  * One program: what is next for me (with Start), the rotation, and the editor in place. Programs have no draft, so every
  * change is live once saved; changes are shared program ops (shared/program/ops.ts) sent through useProgramEdit.
- * An archived program is not in the snapshot: it is fetched and shown with Restore, read-only.
+ * An archived program is not in the snapshot: it is fetched and shown with Restore, read-only. Start waits until every
+ * edit is saved: the runner checks its slot against the confirmed program, so an unsaved slot would lose its tag.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Slot } from "../../shared/program/doc";
+import { MAX_SLOTS, type Slot } from "../../shared/program/doc";
 import { nextUp, slotLabel } from "../../shared/program/progress";
+import { statusOf } from "../builder/draftMachine";
 import { TextField } from "../builder/fields";
 import { programApi } from "../builder/programApi";
-import { type EditNotice, useProgramEdit } from "../builder/useProgramEdit";
+import { useProgramEdit } from "../builder/useProgramEdit";
 import { ConfirmAction } from "../components/ConfirmAction";
 import { Markdown } from "../components/Markdown";
+import { runHref, SkippedNote } from "../components/program";
+import { NoticeBanner, SavePill } from "../components/SaveStatus";
 import { daysAgo } from "../lib/format";
 import { Link } from "../lib/router";
-import type { ProgramEntry, Snapshot } from "../store/snapshot";
-import { runHref, SkippedNote } from "./ProgramsPage";
+import { knownWorkouts, type ProgramEntry, type Snapshot } from "../store/snapshot";
 
 export function ProgramPage({ id, data }: { id: string; data: Snapshot }) {
   const live = data.programs.find((p) => p.id === id);
@@ -45,16 +48,19 @@ export function ProgramPage({ id, data }: { id: string; data: Snapshot }) {
       </p>
     );
   }
-  return <Editor initial={program} data={data} />;
+  return <Editor key={program.id} program={program} data={data} />;
 }
 
-function Editor({ initial, data }: { initial: ProgramEntry; data: Snapshot }) {
-  // Slots may point at any workout that exists; the picker offers the run list.
-  const known = useMemo(() => new Set(data.availability.keys()), [data.availability]);
-  const { state, dispatch, setArchived, dismiss } = useProgramEdit(initial, known);
-  const { program, doc, pending, notice } = state;
+function Editor({ program: latest, data }: { program: ProgramEntry; data: Snapshot }) {
+  // The picker offers the run list; slots already pointing elsewhere stay valid.
+  const known = useMemo(() => knownWorkouts(data), [data]);
+  const { state, dispatch, setArchived, dismiss } = useProgramEdit(latest, known);
+  const { program, doc, pending, notice, busy } = state;
   const archived = program.archivedAt !== null;
+  const settled = pending === 0 && busy === null;
   const next = nextUp(program.id, doc, data.myRuns, data.availability);
+  /** What Start runs: the next slot, or after a finished once-through, the first runnable slot again. */
+  const start = next.state === "next" ? next : next.state === "finished" ? next.restart : null;
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState("");
   const name = (workout: string): string => data.availability.get(workout)?.name ?? workout;
@@ -78,7 +84,7 @@ function Editor({ initial, data }: { initial: ProgramEntry; data: Snapshot }) {
         <Link href="/programs" className="small">
           ← Programs
         </Link>
-        {!archived && <SavePill pending={pending} notice={notice} />}
+        {!archived && <SavePill status={statusOf(!settled, notice)} />}
       </div>
 
       {notice && <NoticeBanner notice={notice} onDismiss={dismiss} />}
@@ -87,8 +93,8 @@ function Editor({ initial, data }: { initial: ProgramEntry; data: Snapshot }) {
           <p>
             <strong>Archived.</strong> This program is hidden from the list.
           </p>
-          <button type="button" onClick={() => void setArchived(false)}>
-            Restore
+          <button type="button" disabled={busy !== null} onClick={() => void setArchived(false)}>
+            {busy === "restore" ? "Restoring..." : "Restore"}
           </button>
         </div>
       )}
@@ -100,27 +106,33 @@ function Editor({ initial, data }: { initial: ProgramEntry; data: Snapshot }) {
       {!archived && (
         <section className="next-up" aria-label="Next for you">
           {next.state === "next" ? (
-            <>
-              <p className="next-line">
-                <span className="muted">Next for you</span> <span className="slot-chip">{slotLabel(doc, next.slot)}</span> <strong>{next.workout.name}</strong>
-              </p>
-              <Link href={runHref(program.id, next)} className="button primary wide big">
-                Start {next.workout.name}
-              </Link>
-            </>
+            <p className="next-line">
+              <span className="muted">Next for you</span> <span className="slot-chip">{slotLabel(doc, next.slot)}</span> <strong>{next.workout.name}</strong>
+            </p>
           ) : next.state === "finished" ? (
             <p>
-              <strong>Finished.</strong> <span className="muted">Every workout is done. Start any of them below to go again from there.</span>
+              <strong>Finished.</strong> <span className="muted">Every workout is done.{next.restart ? " Start over to go through it again." : ""}</span>
             </p>
           ) : (
             <p className="muted">{doc.slots.length === 0 ? "Add a workout below to start the rotation." : "Nothing to run: every workout here is archived or unpublished."}</p>
           )}
+          {start &&
+            (settled ? (
+              <Link href={runHref(program.id, start)} className={`button wide big${next.state === "next" ? " primary" : ""}`}>
+                {next.state === "next" ? `Start ${start.workout.name}` : `Start over with ${start.workout.name}`}
+              </Link>
+            ) : (
+              <button type="button" className="wide big" disabled>
+                Saving...
+              </button>
+            ))}
           <p className="small muted">{next.last ? `Last trained ${daysAgo(next.last.finishedAt)}.` : "Not started yet."}</p>
           <SkippedNote doc={doc} skipped={next.skipped} data={data} />
         </section>
       )}
 
-      <fieldset className="edit-area" disabled={archived}>
+      {/* Read-only while archived, and while archive or restore runs. */}
+      <fieldset className="edit-area" disabled={archived || busy !== null}>
         <h2>Rotation</h2>
         {doc.slots.length === 0 ? (
           <p className="muted small">No workouts yet.</p>
@@ -208,7 +220,7 @@ function Editor({ initial, data }: { initial: ProgramEntry; data: Snapshot }) {
               </option>
             ))}
           </select>
-          <button type="submit" className="primary" disabled={!adding || doc.slots.length >= 120}>
+          <button type="submit" className="primary" disabled={!adding || doc.slots.length >= MAX_SLOTS}>
             Add
           </button>
         </form>
@@ -253,6 +265,7 @@ function Editor({ initial, data }: { initial: ProgramEntry; data: Snapshot }) {
             label="Archive program"
             prompt={`Archive ${doc.name}? It disappears from Programs; sessions keep their record. You can restore it from the archive.`}
             confirm="Archive"
+            disabled={busy !== null}
             onConfirm={() => setArchived(true)}
           />
         </div>
@@ -260,38 +273,6 @@ function Editor({ initial, data }: { initial: ProgramEntry; data: Snapshot }) {
       <p className="small muted">
         Last changed by {program.updatedBy}, {daysAgo(program.updatedAt)}.
       </p>
-    </div>
-  );
-}
-
-function SavePill({ pending, notice }: { pending: number; notice: EditNotice | null }) {
-  const status = pending > 0 ? "saving" : notice?.kind === "conflict" ? "conflict" : notice ? "error" : "saved";
-  const text = { saving: "Saving...", saved: "Saved", conflict: "Reloaded", error: "Not saved" }[status];
-  return (
-    <span className={`save-pill ${status}`} role="status" aria-live="polite">
-      <span className="dot" aria-hidden="true" />
-      {text}
-    </span>
-  );
-}
-
-function NoticeBanner({ notice, onDismiss }: { notice: EditNotice; onDismiss: () => void }) {
-  return (
-    <div className={`notice ${notice.kind}`} role={notice.kind === "conflict" ? "alert" : "status"}>
-      <p>
-        {notice.kind === "conflict" ? (
-          <>
-            <strong>Updated by {notice.by}.</strong> This is the latest version; check that your last change is still in it.
-          </>
-        ) : (
-          <>
-            <strong>Not saved.</strong> {notice.message}
-          </>
-        )}
-      </p>
-      <button type="button" className="ghost icon" aria-label="Dismiss" onClick={onDismiss}>
-        ×
-      </button>
     </div>
   );
 }

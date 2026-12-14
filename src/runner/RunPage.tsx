@@ -5,7 +5,8 @@
  */
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { exerciseLabel, type Library } from "../../shared/exercise";
-import { type ProgramTag, slotLabel, tagFor } from "../../shared/program/progress";
+import type { ProgramTag } from "../../shared/program/doc";
+import { slotLabel, tagFor } from "../../shared/program/progress";
 import { compileTimeline } from "../../shared/runner/compile";
 import { type PlayerEvent, type PlayerState, start, step, view } from "../../shared/runner/player";
 import type { Line, Timeline, Segment } from "../../shared/runner/timeline";
@@ -16,7 +17,7 @@ import { Cue, ShortsLink } from "../components/ExerciseHint";
 import { api } from "../lib/api";
 import { clock } from "../lib/format";
 import { Link, navigate } from "../lib/router";
-import { board, type PublishedWorkout, recordRun, type Snapshot } from "../store/snapshot";
+import { board, loadSnapshot, type PublishedWorkout, recordRun, type Snapshot } from "../store/snapshot";
 import type { WorkoutDoc } from "../../shared/workout/doc";
 import { DEMO_LIBRARY, demoById, demoDoc } from "../../shared/workout/demos";
 import { signal, unlockAudio } from "./audio";
@@ -455,9 +456,13 @@ function Finish({ workout, early, counted }: { workout: PublishedWorkout; early:
           ...(tag ? { program: tag } : {}),
         },
       });
-      // Counts for "next" at once, and in every later snapshot (store/snapshot.ts recorded runs).
-      if (tag) recordRun({ sessionId: session.id, programId: tag.programId, slotId: tag.slotId, finishedAt: session.finishedAt });
-      setSave({ status: "saved", duplicate: res.status === 200 });
+      const duplicate = res.status === 200;
+      // A new session counts for "next" at once, and in every later snapshot (store/snapshot.ts recorded runs). A
+      // duplicate was stored by an earlier try, maybe with another tag (the chip was toggled since): what counts is what
+      // the server has, so reload instead of guessing.
+      if (duplicate) void loadSnapshot();
+      else if (tag) recordRun({ sessionId: session.id, programId: tag.programId, slotId: tag.slotId, finishedAt: session.finishedAt });
+      setSave({ status: "saved", duplicate });
     } catch (e) {
       setSave({ status: "error", message: e instanceof Error ? e.message : String(e) });
     }
@@ -469,7 +474,7 @@ function Finish({ workout, early, counted }: { workout: PublishedWorkout; early:
       {save.status === "saved" ? (
         <>
           <p className="saved">✓ Marked done{save.duplicate ? " (already saved)" : ""}.</p>
-          {tag && counted && (
+          {tag && counted && !save.duplicate && (
             <p className="small muted">
               Counted toward {counted.program} · {counted.slot}.
             </p>

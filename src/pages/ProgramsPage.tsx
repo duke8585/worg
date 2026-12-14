@@ -4,32 +4,15 @@
  * snapshot (programs, my runs, the run list), so it works on what the phone already has.
  */
 import { useEffect, useState } from "react";
-import { type BoardEntry, type NextUp, slotLabel, type SkippedSlot } from "../../shared/program/progress";
+import { type BoardEntry, slotLabel } from "../../shared/program/progress";
 import { programApi } from "../builder/programApi";
+import { runHref, SkippedNote } from "../components/program";
 import { daysAgo } from "../lib/format";
 import { Link, navigate } from "../lib/router";
-import { board, type ProgramEntry, setProgram, type Snapshot } from "../store/snapshot";
-
-/** The runner route that fills this slot. */
-export const runHref = (programId: string, next: Extract<NextUp, { state: "next" }>): string =>
-  `/workouts/${encodeURIComponent(next.workout.id)}/run?program=${encodeURIComponent(programId)}&slot=${encodeURIComponent(next.slot.id)}`;
-
-/** "B · Upper B archived" lines for slots the walk had to skip. */
-export function SkippedNote({ doc, skipped, data }: { doc: ProgramEntry["doc"]; skipped: readonly SkippedSlot[]; data: Snapshot }) {
-  if (skipped.length === 0) return null;
-  return (
-    <span className="small skipped">
-      Skipping{" "}
-      {skipped
-        .map((s) => `${slotLabel(doc, s.slot)} · ${data.availability.get(s.slot.workout)?.name ?? s.slot.workout} (${s.reason})`)
-        .join(", ")}
-    </span>
-  );
-}
+import { board, loadSnapshot, type ProgramEntry, setProgram, type Snapshot } from "../store/snapshot";
 
 export function ProgramsPage({ data }: { data: Snapshot }) {
   const entries = board(data);
-  const byId = new Map(data.programs.map((p) => [p.id, p]));
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -71,6 +54,8 @@ export function ProgramsPage({ data }: { data: Snapshot }) {
     }
     setProgram(r.program);
     setArchived((list) => list?.filter((x) => x.id !== p.id) ?? null);
+    // Runs and slot availability of archived programs are not in the snapshot: fetch them with it.
+    void loadSnapshot();
   };
 
   return (
@@ -84,7 +69,7 @@ export function ProgramsPage({ data }: { data: Snapshot }) {
       ) : (
         <ul className="cards">
           {entries.map((e) => (
-            <ProgramCard key={e.programId} entry={e} program={byId.get(e.programId)!} data={data} />
+            <ProgramCard key={e.program.id} entry={e} data={data} />
           ))}
         </ul>
       )}
@@ -140,34 +125,35 @@ export function ProgramsPage({ data }: { data: Snapshot }) {
   );
 }
 
-function ProgramCard({ entry, program, data }: { entry: BoardEntry; program: ProgramEntry; data: Snapshot }) {
-  const { next } = entry;
+function ProgramCard({ entry, data }: { entry: BoardEntry<ProgramEntry>; data: Snapshot }) {
+  const { program, next } = entry;
   const doc = program.doc;
+  const start = next.state === "next" ? next : next.state === "finished" ? next.restart : null;
   return (
     <li className="program-item">
-      <Link href={`/programs/${encodeURIComponent(entry.programId)}`} className="card">
-        <strong>{entry.name}</strong>
-        {entry.rhythm && <span className="small muted rhythm">{entry.rhythm}</span>}
+      <Link href={`/programs/${encodeURIComponent(program.id)}`} className="card">
+        <strong>{doc.name}</strong>
+        {doc.rhythm && <span className="small muted rhythm">{doc.rhythm}</span>}
         <span className="next-line">
           {next.state === "next" ? (
             <>
               <span className="muted">Next</span> <span className="slot-chip">{slotLabel(doc, next.slot)}</span> {next.workout.name}
             </>
           ) : next.state === "finished" ? (
-            <span className="muted">Finished. Start over from the program page.</span>
+            <span className="muted">Finished.</span>
           ) : (
             <span className="muted">{doc.slots.length === 0 ? "No workouts yet" : "Nothing to run right now"}</span>
           )}
         </span>
         <span className="small muted">
           {doc.slots.length} {doc.slots.length === 1 ? "workout" : "workouts"} · {doc.mode === "loop" ? "rotation" : "once through"} ·{" "}
-          {entry.lastRunAt ? `last trained ${daysAgo(entry.lastRunAt)}` : "not started"}
+          {next.last ? `last trained ${daysAgo(next.last.finishedAt)}` : "not started"}
         </span>
         <SkippedNote doc={doc} skipped={next.skipped} data={data} />
       </Link>
-      {next.state === "next" && (
-        <Link href={runHref(entry.programId, next)} className="button primary program-start">
-          Start {next.workout.name}
+      {start && (
+        <Link href={runHref(program.id, start)} className={`button program-start${next.state === "next" ? " primary" : ""}`}>
+          {next.state === "next" ? `Start ${start.workout.name}` : `Start over with ${start.workout.name}`}
         </Link>
       )}
     </li>
