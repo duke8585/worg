@@ -5,6 +5,7 @@
  */
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { exerciseLabel, type Library } from "../../shared/exercise";
+import { type ProgramTag, slotLabel, tagFor } from "../../shared/program/progress";
 import { compileTimeline } from "../../shared/runner/compile";
 import { type PlayerEvent, type PlayerState, start, step, view } from "../../shared/runner/player";
 import type { Line, Timeline, Segment } from "../../shared/runner/timeline";
@@ -15,7 +16,7 @@ import { Cue, ShortsLink } from "../components/ExerciseHint";
 import { api } from "../lib/api";
 import { clock } from "../lib/format";
 import { Link, navigate } from "../lib/router";
-import type { PublishedWorkout, Snapshot } from "../store/snapshot";
+import { board, type PublishedWorkout, recordRun, type Snapshot } from "../store/snapshot";
 import type { WorkoutDoc } from "../../shared/workout/doc";
 import { DEMO_LIBRARY, demoById, demoDoc } from "../../shared/workout/demos";
 import { signal, unlockAudio } from "./audio";
@@ -24,8 +25,26 @@ import { useWakeLock } from "./wakeLock";
 
 type EventType = PlayerEvent["type"];
 
-export function RunPage({ id, data }: { id: string; data: Snapshot }) {
+/** The program slot a run counts toward, with what the finish screen's chip says. */
+type Counted = { tag: ProgramTag; program: string; slot: string };
+
+/**
+ * Which slot this run fills. Started from a program (`from`): that slot, while it still plays this workout. Started from
+ * the workout list: the one program whose next slot is this workout, if exactly one (tagFor). The finish screen shows the
+ * answer as a chip the user can remove.
+ */
+function countedFor(data: Snapshot, workoutId: string, from: ProgramTag | null): Counted | null {
+  const explicit = from && data.programs.find((p) => p.id === from.programId)?.doc.slots.find((s) => s.id === from.slotId && s.workout === workoutId) ? from : null;
+  const tag = explicit ?? tagFor(workoutId, board(data));
+  const program = tag && data.programs.find((p) => p.id === tag.programId);
+  const slot = program?.doc.slots.find((s) => s.id === tag!.slotId);
+  return tag && program && slot ? { tag, program: program.doc.name, slot: slotLabel(program.doc, slot) } : null;
+}
+
+export function RunPage({ id, data, from }: { id: string; data: Snapshot; from: ProgramTag | null }) {
   const workout = data.workouts.find((w) => w.id === id);
+  // Decided once when the run opens: finishing it must not move what it counts toward.
+  const [counted] = useState(() => countedFor(data, id, from));
   if (!workout) {
     return (
       <main className="page">
@@ -35,16 +54,19 @@ export function RunPage({ id, data }: { id: string; data: Snapshot }) {
       </main>
     );
   }
-  const back = `/workouts/${encodeURIComponent(workout.id)}`;
+  const fromProgram = counted && from && counted.tag.programId === from.programId ? counted : null;
+  const back = fromProgram
+    ? { href: `/programs/${encodeURIComponent(fromProgram.tag.programId)}`, label: fromProgram.program }
+    : { href: `/workouts/${encodeURIComponent(workout.id)}`, label: workout.doc.name };
   return (
     <Runner
       source={{
         doc: workout.doc,
         lib: data.library,
-        back: { href: back, label: workout.doc.name },
+        back,
         confirmLeave: true,
         banner: null,
-        finish: (early) => <Finish workout={workout} early={early} />,
+        finish: (early) => <Finish workout={workout} early={early} counted={counted} />,
       }}
     />
   );
@@ -408,19 +430,33 @@ function DemoFinish({ name, back }: { name: string; back: string }) {
 
 type SaveState = { status: "idle" } | { status: "saving" } | { status: "saved"; duplicate: boolean } | { status: "error"; message: string };
 
-/** One "mark done" per run: the session id and finish time are minted once, so a retry is the same session (server dedupes). */
-function Finish({ workout, early }: { workout: PublishedWorkout; early: boolean }) {
+/**
+ * One "mark done" per run: the session id and finish time are minted once, so a retry is the same session (server dedupes).
+ * `counted`: the program slot the run fills, shown as a removable chip; it rides along as the session's tag.
+ */
+function Finish({ workout, early, counted }: { workout: PublishedWorkout; early: boolean; counted: Counted | null }) {
   const [session] = useState(() => ({ id: crypto.randomUUID(), finishedAt: new Date().toISOString() }));
   const [comment, setComment] = useState("");
   const [save, setSave] = useState<SaveState>({ status: "idle" });
+  const [counts, setCounts] = useState(counted !== null);
+  const tag = counts && counted ? counted.tag : null;
   const markDone = async (): Promise<void> => {
     setSave({ status: "saving" });
     try {
       const trimmed = comment.trim();
       const res = await api("/sessions", {
         method: "POST",
-        json: { id: session.id, workoutId: workout.id, revisionId: workout.revisionId, finishedAt: session.finishedAt, ...(trimmed ? { comment: trimmed } : {}) },
+        json: {
+          id: session.id,
+          workoutId: workout.id,
+          revisionId: workout.revisionId,
+          finishedAt: session.finishedAt,
+          ...(trimmed ? { comment: trimmed } : {}),
+          ...(tag ? { program: tag } : {}),
+        },
       });
+      // Counts for "next" at once, and in every later snapshot (store/snapshot.ts recorded runs).
+      if (tag) recordRun({ sessionId: session.id, programId: tag.programId, slotId: tag.slotId, finishedAt: session.finishedAt });
       setSave({ status: "saved", duplicate: res.status === 200 });
     } catch (e) {
       setSave({ status: "error", message: e instanceof Error ? e.message : String(e) });
@@ -433,12 +469,35 @@ function Finish({ workout, early }: { workout: PublishedWorkout; early: boolean 
       {save.status === "saved" ? (
         <>
           <p className="saved">✓ Marked done{save.duplicate ? " (already saved)" : ""}.</p>
-          <Link href="/" className="button primary wide big">
-            Back to workouts
+          {tag && counted && (
+            <p className="small muted">
+              Counted toward {counted.program} · {counted.slot}.
+            </p>
+          )}
+          <Link href={tag ? "/programs" : "/"} className="button primary wide big">
+            {tag ? "Back to programs" : "Back to workouts"}
           </Link>
         </>
       ) : (
         <>
+          {counted &&
+            (counts ? (
+              <p className="counts-chip">
+                <span>
+                  Counts toward <strong>{counted.program}</strong> · {counted.slot}
+                </span>
+                <button type="button" className="ghost icon" aria-label={`Don't count toward ${counted.program}`} disabled={save.status === "saving"} onClick={() => setCounts(false)}>
+                  ×
+                </button>
+              </p>
+            ) : (
+              <p className="small muted">
+                Not counted toward a program.{" "}
+                <button type="button" className="link" onClick={() => setCounts(true)}>
+                  Count toward {counted.program}
+                </button>
+              </p>
+            ))}
           <label className="field">
             <span className="small muted">Comment (optional)</span>
             <textarea rows={3} maxLength={2000} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="How did it go?" />

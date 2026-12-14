@@ -19,7 +19,10 @@ export function usePath(): string {
 export type Route =
   | { name: "workouts" }
   | { name: "workout"; id: string }
-  | { name: "run"; id: string }
+  /** `program`/`slot`: started from a program, so the run fills that slot. */
+  | { name: "run"; id: string; program: string | null; slot: string | null }
+  | { name: "programs" }
+  | { name: "program"; id: string }
   | { name: "edit"; id: string }
   | { name: "drafts" }
   | { name: "exercises"; query: string }
@@ -33,10 +36,16 @@ export function matchRoute(full: string): Route {
   const p = pathPart!.replace(/\/+$/, "") || "/";
   if (p === "/") return { name: "workouts" };
   if (p === "/drafts") return { name: "drafts" };
+  if (p === "/programs") return { name: "programs" };
   if (p === "/help") return { name: "help" };
   if (p === "/exercises") return { name: "exercises", query: new URLSearchParams(query).get("q") ?? "" };
   let m = p.match(/^\/workouts\/([^/]+)\/run$/);
-  if (m) return { name: "run", id: decodeURIComponent(m[1]!) };
+  if (m) {
+    const q = new URLSearchParams(query);
+    return { name: "run", id: decodeURIComponent(m[1]!), program: q.get("program"), slot: q.get("slot") };
+  }
+  m = p.match(/^\/programs\/([^/]+)$/);
+  if (m) return { name: "program", id: decodeURIComponent(m[1]!) };
   m = p.match(/^\/workouts\/([^/]+)\/edit$/);
   if (m) return { name: "edit", id: decodeURIComponent(m[1]!) };
   m = p.match(/^\/workouts\/([^/]+)$/);

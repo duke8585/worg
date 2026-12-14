@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Markdown } from "../components/Markdown";
 import { exerciseLabel } from "../../shared/exercise";
+import { slotLabel, slotsUsing } from "../../shared/program/progress";
 import { kindLabel, summarizeBlock } from "../../shared/kinds/registry";
 import { type WorkoutView, workoutApi, type WriteOutcome } from "../builder/workoutApi";
 import { ConfirmAction } from "../components/ConfirmAction";
@@ -49,6 +50,12 @@ export function WorkoutPage({ id, data }: { id: string; data: Snapshot }) {
   }
   const archived = !live && fetched?.archivedAt != null;
   const lib = data.library;
+  // Programs with a slot playing this workout (snapshot programs: few and tiny, so no request).
+  const usedBy = data.programs.flatMap((p) => {
+    const slots = slotsUsing(p.doc, w.id);
+    return slots.length === 0 ? [] : [{ id: p.id, name: p.doc.name, slots: slots.map((s) => slotLabel(p.doc, s)).join(", ") }];
+  });
+  const usedText = usedBy.map((p) => `${p.name} (${p.slots})`).join(", ");
 
   /** Stays on the page: the archived notice shows, with Restore right there. */
   const onArchive = async (): Promise<void> => {
@@ -107,6 +114,18 @@ export function WorkoutPage({ id, data }: { id: string; data: Snapshot }) {
           </div>
         </>
       )}
+      {usedBy.length > 0 && (
+        <p className="small muted used-by">
+          In {usedBy.length === 1 ? "program" : "programs"}{" "}
+          {usedBy.map((p, n) => (
+            <span key={p.id}>
+              {n > 0 && ", "}
+              <Link href={`/programs/${encodeURIComponent(p.id)}`}>{p.name}</Link> ({p.slots})
+            </span>
+          ))}
+          {archived && ": skipped there until restored"}
+        </p>
+      )}
       {error && (
         <p className="error small" role="alert">
           {error}
@@ -144,7 +163,7 @@ export function WorkoutPage({ id, data }: { id: string; data: Snapshot }) {
         <div className="archive-action">
           <ConfirmAction
             label="Archive workout"
-            prompt={`Archive ${w.doc.name}? It disappears from Workouts and Drafts. You can restore it from the archive.`}
+            prompt={`Archive ${w.doc.name}? It disappears from Workouts and Drafts${usedBy.length > 0 ? `, and ${usedText} skip it until it is restored` : ""}. You can restore it from the archive.`}
             confirm="Archive"
             onConfirm={onArchive}
           />
