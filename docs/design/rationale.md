@@ -218,6 +218,14 @@ Programs review round 2, 2026-12-15.
 86. `whatsNext` puts programs with something to run first; finished and empty ones follow by name. The mode toggle reads "After the last workout: Repeat | Stop", so it no longer collides with "Start over with X".
 87. Structure: `startOf`, `skipReason`, `workoutName`, `programsUsing`, `usesText` and `byProgramName` in `shared/program/progress.ts` are the one rule each for Start, a skipped slot, a workout's display name, a workout's program uses and program order; `NextLine` and `StartLink` (`src/components/program.tsx`) render the status line and Start on both program pages. `postWrite` (`src/lib/api.ts`) sorts every versioned write's answer; `Notice`, `SaveStatus` and `statusOf` live with `SavePill`. `readVersioned` makes `readDoc` and `readProgramDoc` one call each; slugs live in `worker/slug.ts` (`insertWithFreeSlug` returns the insert's result); `WorkoutIdSchema` lives in `shared/workout/doc.ts`; the SPA's program type is `ProgramRow`, progress's minimal one `ProgramRef`.
 
+Programs review round 3, 2026-12-15.
+
+88. The runner freezes the workout (doc, revision) and the library at mount: a snapshot refresh mid-run (the item 83 reload, a publish elsewhere, an archive) no longer recompiles the timeline under a running player, changes the revision Done records, or unmounts the runner. The finish chip follows a late-resolved slot until the user toggles it.
+89. Program archive and restore follow the draft machine's Lock.outcome rule: if any edit flushed while waiting conflicted or failed, nothing is archived and that notice stays.
+90. `postWrite` never throws: a reader that throws (a doc too new for this build) and the Worker's 503 `newer_doc` become `{reason: "failed", newer: true}`, the edit queue always settles, and the notice offers Reload. A first load that hits a newer doc offers Reload instead of retry.
+91. Workout acks are version-monotonic like program acks (item 82): `setWorkout` and `setHasDraft` ignore a version older than the newest seen per workout id. Local writes keep a "Couldn't refresh" notice; only a successful load clears it. A superseded `loadSnapshot` settles with the newest load, so a caller reading the snapshot afterwards sees the latest state.
+92. Decision (kept): `/snapshot` reads the archived workouts that archived programs' slots point at (item 81), so an invalid or newer stored doc there fails the whole snapshot, exactly as one in a live workout does. That is the existing rule for stored docs (`readDoc` in upcast.ts, reconciliation item 4: a doc that fails validation is a bug and is never silently dropped; a newer one prompts a reload), and the SPA already turns `newer_doc` into a Reload prompt. Marking such a workout "missing" instead would hide the bug behind a skipped slot.
+
 ## Open questions and risks
 
 1. ~~Published doc by pointer~~ Resolved in synthesis: the row carries `published_doc` (graft 2).
