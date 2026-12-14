@@ -82,10 +82,25 @@ Compatibility rules:
 
 ### MCP tools (initial surface)
 `search_exercises`, `get_exercise`, `put_exercise`, `archive_exercise`, `search_workouts`, `get_workout`, `create_workout`, `edit_workout(ops)`, `publish_workout`, `discard_draft`, `fill_block(random|search)`, `list_sessions`.
+Programs (2026-12-14): `list_programs`, `get_program`, `create_program`, `edit_program(ops)`, `archive_program`, `unarchive_program`.
 Later: `import_workout_from_url`.
 
 ### Seed
 EB's seed library and its 4 presets (`exercise-blocks/src/data/workoutPresets.ts`) imported as published workouts (each a single block, or sensibly split).
+
+## Programs (owner, 2026-12-14)
+
+The next abstraction above the workout. "If you feel like training, do the next thing in the program."
+- Rotation, not calendar. A program is an ordered list of slots, each pointing at a workout: `ProgramDoc { schemaVersion, name, rhythm?, notes?, mode: loop|once, slotSeq, slots: [{id, workout, label?}] }`. loop repeats; once is finished after its last slot (an 8-week plan is its 24 slots). The same workout may sit in several slots. A calendar mode would be a later schemaVersion bump with its own missed-day policy.
+- Slot ids are "s<n>" from `slotSeq` and never reused, because sessions outlive slots.
+- `rhythm`: optional free text, a soft week suggestion ("Mon+Tue A, Wed rest, Thu+Fri B, Sun rest"), shown as a muted line on the card. Advisory only: next-up ignores it. Claude is told it should set it when creating a program. Not structured weekdays (that would be a half-built calendar).
+- No draft, publish or revisions for programs: a small household, a handful of users per deployment. One JSON doc row, edits go live, version-guarded single-statement writes, soft archive.
+- Slots reference workouts by live id (a publish is what the slot plays next time); sessions keep pinning the workout revision.
+- Sessions get `program_id` + `program_slot_id`, both or none, stamped on the device at Done. Insert-once is unchanged.
+- Progress is derived per person, never stored: next = the first runnable slot after the last slot that person ran (newest by finish time, then session id). Archived or unpublished workouts' slots are skipped with a visible reason. Runs of removed slots stop counting. A run this device just recorded counts at once and never rolls back after sync.
+- A run started from the workout list counts toward a program when that workout was the person's next slot in exactly one program; the finish screen shows a removable chip "Counts toward <Program> · <slot>".
+- Seed: one program per A/B preset pair.
+- Not now: an advisory per-week count (the rhythm covers the soft schedule), sections/weeks in the builder, collaborative draft state for programs.
 
 ## Owner preferences that constrain design
 - TypeScript, pydantic-style validation (zod here), types encode invariants.
