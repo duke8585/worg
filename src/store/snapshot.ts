@@ -6,11 +6,10 @@
 import { type Exercise, type ExerciseId, type Library, libraryOf } from "../../shared/exercise";
 import { type ProgramDoc, readProgramDoc } from "../../shared/program/doc";
 import { type Availability, availabilityOf, type BoardEntry, byProgramName, mergeRuns, type ProgramRun, whatsNext, type Workouts } from "../../shared/program/progress";
-import { NewerDocError } from "../../shared/storedDoc";
 import type { WorkoutDoc } from "../../shared/workout/doc";
 import { readDoc } from "../../shared/workout/upcast";
 import type { WorkoutView } from "../builder/view";
-import { ApiError, api } from "../lib/api";
+import { api, isNewerDoc } from "../lib/api";
 import { signal } from "../lib/signal";
 
 /**
@@ -79,7 +78,7 @@ export const board = (data: Snapshot): BoardEntry<ProgramRow>[] => whatsNext(dat
  * from a newer build than this page, so a reload is the fix, not a retry.
  */
 export type Stale = { message: string; newer: boolean };
-export type SnapshotState = { status: "loading" } | { status: "error"; message: string } | { status: "ready"; data: Snapshot; stale?: Stale };
+export type SnapshotState = { status: "loading" } | { status: "error"; message: string; newer: boolean } | { status: "ready"; data: Snapshot; stale?: Stale };
 
 export const snapshot = signal<SnapshotState>({ status: "loading" });
 
@@ -91,53 +90,63 @@ export const snapshot = signal<SnapshotState>({ status: "loading" });
  */
 let writes = 0;
 let loads = 0;
+/** The newest fetch: a superseded one resolves when this one has settled, so callers always see the latest state. */
+let latest: Promise<void> = Promise.resolve();
 
+/** A local change to the data. A failed-refresh notice stays: only a successful load clears it. */
 function put(data: Snapshot): void {
   writes++;
-  snapshot.set({ status: "ready", data });
+  const s = snapshot.get();
+  snapshot.set({ status: "ready", data, ...(s.status === "ready" && s.stale ? { stale: s.stale } : {}) });
 }
 
-/** The highest version of each program this page has seen: a write's ack may arrive after a newer one. */
-const programVersions = new Map<string, number>();
-const seenProgram = (p: ProgramRow): boolean => {
-  if ((programVersions.get(p.id) ?? 0) > p.version) return false;
-  programVersions.set(p.id, p.version);
+/**
+ * The highest version of each program and workout this page has seen. A write's ack may arrive after a newer version
+ * (another write, or a load), and must not move the row back.
+ */
+const versions = { program: new Map<string, number>(), workout: new Map<string, number>() };
+const seen = (kind: keyof typeof versions, id: string, version: number): boolean => {
+  if ((versions[kind].get(id) ?? 0) > version) return false;
+  versions[kind].set(id, version);
   return true;
 };
 
-const isNewer = (e: unknown): boolean =>
-  e instanceof NewerDocError || (e instanceof ApiError && (e.body as { error?: string } | undefined)?.error === "newer_doc");
+export function loadSnapshot(): Promise<void> {
+  const p = fetchSnapshot(++loads, writes);
+  latest = p;
+  return p;
+}
 
-export async function loadSnapshot(): Promise<void> {
-  const load = ++loads;
-  const seen = writes;
+async function fetchSnapshot(load: number, writesAtStart: number): Promise<void> {
   try {
     const { body } = await api<Wire>("/snapshot");
-    if (load !== loads) return;
-    if (seen !== writes) return loadSnapshot();
+    if (load !== loads) return latest;
+    if (writesAtStart !== writes) return loadSnapshot();
     const workouts = body.workouts
       .filter((w) => w.published !== null)
       .map((w) => ({ id: w.id, version: w.version, revisionId: w.published!.revisionId, doc: readDoc(w.published!.doc), createdAt: w.createdAt, publishedAt: w.published!.publishedAt, hasDraft: w.draft !== null }))
       .sort((a, b) => a.doc.name.localeCompare(b.doc.name));
     const programs = body.programs.map(readProgram);
-    for (const p of programs) seenProgram(p);
+    for (const p of programs) seen("program", p.id, p.version);
+    for (const w of body.workouts) seen("workout", w.id, w.version);
     const availability = new Map(Object.entries(body.availability));
-    put({ user: body.user, library: libraryOf(body.exercises), workouts, programs, myRuns: mergeRuns(body.myRuns, recorded), availability });
+    writes++;
+    snapshot.set({ status: "ready", data: { user: body.user, library: libraryOf(body.exercises), workouts, programs, myRuns: mergeRuns(body.myRuns, recorded), availability } });
   } catch (e) {
-    if (load !== loads) return;
-    // A failed refresh keeps the data the page already shows and says so (App's banner); only a first load has nothing
-    // to fall back to.
+    if (load !== loads) return latest;
+    // A failed refresh keeps the data the page already shows and says so (App's notice); only a first load has
+    // nothing to fall back to. A newer build is a reload, not a retry, in both cases.
     const message = e instanceof Error ? e.message : String(e);
     const s = snapshot.get();
-    if (s.status === "ready") snapshot.set({ ...s, stale: { message, newer: isNewer(e) } });
-    else snapshot.set({ status: "error", message });
+    if (s.status === "ready") snapshot.set({ ...s, stale: { message, newer: isNewerDoc(e) } });
+    else snapshot.set({ status: "error", message, newer: isNewerDoc(e) });
   }
 }
 
 /** The builder's confirmed saves keep the run list's draft flag and version current without refetching the snapshot. */
 export function setHasDraft(id: string, hasDraft: boolean, version: number): void {
   const s = snapshot.get();
-  if (s.status !== "ready") return;
+  if (s.status !== "ready" || !seen("workout", id, version)) return;
   const w = s.data.workouts.find((x) => x.id === id);
   if (!w || (w.hasDraft === hasDraft && w.version === version)) return;
   put({ ...s.data, workouts: s.data.workouts.map((x) => (x === w ? { ...x, hasDraft, version } : x)) });
@@ -149,18 +158,18 @@ export function setHasDraft(id: string, hasDraft: boolean, version: number): voi
  */
 export function setProgram(p: ProgramRow): void {
   const s = snapshot.get();
-  if (s.status !== "ready" || !seenProgram(p)) return;
+  if (s.status !== "ready" || !seen("program", p.id, p.version)) return;
   const others = s.data.programs.filter((x) => x.id !== p.id);
   put({ ...s.data, programs: p.archivedAt === null ? [...others, p].sort(byProgramName) : others });
 }
 
 /**
  * A confirmed workout write (publish, discard, archive, restore): the run list and availability follow it at once, so
- * a later refresh failing cannot leave an archived workout runnable.
+ * a later refresh failing cannot leave an archived workout runnable. Never moves a workout back, like setProgram.
  */
 export function setWorkout(v: WorkoutView): void {
   const s = snapshot.get();
-  if (s.status !== "ready") return;
+  if (s.status !== "ready" || !seen("workout", v.id, v.version)) return;
   const others = s.data.workouts.filter((x) => x.id !== v.id);
   const p = v.archivedAt === null ? v.published : null;
   const workouts = p

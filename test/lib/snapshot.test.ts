@@ -95,4 +95,57 @@ describe("snapshot ordering", () => {
     mod.setProgram(mod.readProgram(program(3)));
     expect(programIds()).toEqual([]);
   });
+
+  it("a superseded load settles with the newest one, so its caller sees the latest state", async () => {
+    const f = deferredFetch();
+    vi.stubGlobal("fetch", f.fetch);
+    const a = mod.loadSnapshot();
+    const b = mod.loadSnapshot();
+    f.answer(0, wire([program(1)])); // a answers first but is superseded
+    let aDone = false;
+    void a.then(() => (aDone = true));
+    await flush();
+    expect(aDone).toBe(false);
+    f.answer(1, wire([program(2)]));
+    await a;
+    expect(programIds()).toEqual(["upper@2"]);
+    await b;
+  });
+
+  it("workout acks never move a workout back; a local write keeps the stale notice", async () => {
+    const f = deferredFetch();
+    vi.stubGlobal("fetch", f.fetch);
+    const first = mod.loadSnapshot();
+    f.answer(0, wire([]));
+    await first;
+    const view = (version: number, archivedAt: string | null) =>
+      ({
+        id: "upper-a",
+        version,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        archivedAt,
+        published: { revisionId: 3, doc: { name: "Upper A" }, publishedAt: "2026-12-01T00:00:00.000Z", publishedBy: "alice" },
+        draft: null,
+      }) as unknown as Parameters<Mod["setWorkout"]>[0];
+    const runnable = () => {
+      const s = mod.snapshot.get();
+      return s.status === "ready" ? s.data.workouts.map((w) => `${w.id}@${w.version}`) : s.status;
+    };
+    mod.setWorkout(view(5, null)); // restored, v5
+    mod.setWorkout(view(4, "2026-12-14T12:00:00.000Z")); // the archive ack, late
+    expect(runnable()).toEqual(["upper-a@5"]);
+    mod.setHasDraft("upper-a", true, 3);
+    expect(runnable()).toEqual(["upper-a@5"]);
+
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 500 })));
+    await mod.loadSnapshot();
+    mod.setWorkout(view(6, null));
+    expect(mod.snapshot.get()).toMatchObject({ status: "ready", stale: { newer: false } });
+  });
+
+  it("a newer server on the first load asks for a reload, not a retry", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ error: "newer_doc", message: "reload to update" }), { status: 503 })));
+    await mod.loadSnapshot();
+    expect(mod.snapshot.get()).toMatchObject({ status: "error", newer: true });
+  });
 });

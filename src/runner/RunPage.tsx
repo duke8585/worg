@@ -54,7 +54,10 @@ function countedFor(data: Snapshot, workoutId: string, from: ProgramTag | null):
 }
 
 export function RunPage({ id, data, from }: { id: string; data: Snapshot; from: ProgramTag | null }) {
-  const workout = data.workouts.find((w) => w.id === id);
+  // Frozen at mount: a snapshot refresh mid-run (the reload below, a publish elsewhere, an archive) must not change the
+  // doc being played, the revision Done records, or unmount the runner. The timeline compiles from these once.
+  const [frozen] = useState(() => ({ workout: data.workouts.find((w) => w.id === id), library: data.library }));
+  const { workout, library } = frozen;
   // Decided once when the run opens: finishing it must not move what it counts toward. An unknown program slot reloads
   // the snapshot once and resolves again; still unknown, the run is recorded untagged.
   const [resolved, setResolved] = useState(() => countedFor(data, id, from));
@@ -62,6 +65,7 @@ export function RunPage({ id, data, from }: { id: string; data: Snapshot; from: 
   useEffect(() => {
     if (resolved !== "unknown") return;
     let on = true;
+    // loadSnapshot settles with the newest load, so this resolves against the latest state even if another load won.
     void loadSnapshot().then(() => {
       const s = snapshot.get();
       const again = s.status === "ready" ? countedFor(s.data, id, from) : null;
@@ -89,7 +93,7 @@ export function RunPage({ id, data, from }: { id: string; data: Snapshot; from: 
     <Runner
       source={{
         doc: workout.doc,
-        lib: data.library,
+        lib: library,
         back,
         confirmLeave: true,
         banner: null,
@@ -466,7 +470,9 @@ function Finish({ workout, early, counted }: { workout: PublishedWorkout; early:
   const [session] = useState(() => ({ id: crypto.randomUUID(), finishedAt: new Date().toISOString() }));
   const [comment, setComment] = useState("");
   const [save, setSave] = useState<SaveState>({ status: "idle" });
-  const [counts, setCounts] = useState(counted !== null);
+  // null until the user toggles the chip: until then it follows `counted`, which may arrive late (RunPage's reload).
+  const [choice, setCounts] = useState<boolean | null>(null);
+  const counts = choice ?? counted !== null;
   const markDone = async (): Promise<void> => {
     const sent = counts ? counted : null;
     const tag = sent?.tag;

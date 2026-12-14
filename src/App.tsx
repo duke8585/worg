@@ -25,7 +25,15 @@ export function App() {
   const ready = (render: (data: Snapshot) => ReactNode): ReactNode => {
     if (state.status === "loading") return <p className="muted">Loading...</p>;
     if (state.status === "error")
-      return (
+      return state.newer ? (
+        <p className="error">
+          worg was updated.{" "}
+          <button type="button" className="link" onClick={() => location.reload()}>
+            Reload
+          </button>{" "}
+          to get the new version.
+        </p>
+      ) : (
         <p className="error">
           Could not load: {state.message}{" "}
           <button type="button" className="link" onClick={() => void loadSnapshot()}>
