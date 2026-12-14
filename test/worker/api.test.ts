@@ -211,6 +211,45 @@ describe("REST", () => {
     expect((await call("/api/exercises/nope/unarchive", { method: "POST" })).status).toBe(404);
   });
 
+  it("programs: create, edit with removed slots, conflict, tagged session, snapshot next-up inputs, usedBy on archive", async () => {
+    const w = await created();
+    const pub = await body(await call(`/api/workouts/${w.id}/publish`, json("POST", { expectedVersion: 1 })));
+    const res = await call("/api/programs", json("POST", { program: { name: "Upper", rhythm: "Mon, Thu", slots: [{ workout: "upper-a", label: "A" }, "upper-a"] } }));
+    expect(res.status).toBe(201);
+    expect(await body(res)).toMatchObject({ program: { id: "upper", version: 1, doc: { rhythm: "Mon, Thu", slotSeq: 2 } }, created: ["s1", "s2"] });
+    expect((await call("/api/programs", json("POST", { program: { name: "Bad", slots: ["nope"] } }))).status).toBe(422);
+
+    const edit = await call("/api/programs/upper/ops", json("POST", { expectedVersion: 1, ops: [{ op: "removeSlot", slotId: "s2" }] }));
+    expect(await body(edit)).toMatchObject({ program: { version: 2 }, removed: ["s2"] });
+    const stale = await call("/api/programs/upper/ops", json("POST", { expectedVersion: 1, ops: [{ op: "setMeta", name: "x" }] }));
+    expect(stale.status).toBe(409);
+    expect(await body(stale)).toMatchObject({ error: "conflict", current: { version: 2 } });
+
+    const s = { id: crypto.randomUUID(), workoutId: w.id, revisionId: pub.workout.published.revisionId, finishedAt: "2026-12-12T18:40:00Z", program: { programId: "upper", slotId: "s1" } };
+    expect((await call("/api/sessions", json("POST", s))).status).toBe(201);
+    const ghost = await call("/api/sessions", json("POST", { ...s, id: crypto.randomUUID(), program: { programId: "upper", slotId: "s9" } }));
+    expect(ghost.status).toBe(422);
+    expect(await body(ghost)).toMatchObject({ error: "unknown_program" });
+    expect(await body(await call("/api/sessions?program_id=upper"))).toMatchObject([{ id: s.id, finishedAt: "2026-12-12T18:40:00.000Z", program: { programId: "upper", slotId: "s1" } }]);
+
+    const snap = await body(await call("/api/snapshot"));
+    expect(snap.programs).toMatchObject([{ id: "upper", version: 2 }]);
+    expect(snap.myRuns).toEqual([{ sessionId: s.id, programId: "upper", slotId: "s1", finishedAt: "2026-12-12T18:40:00.000Z" }]);
+    expect(snap.blocked).toEqual([]);
+    expect((await body(await call("/api/snapshot", { as: "bob" }))).myRuns).toEqual([]);
+
+    expect((await body(await call("/api/workouts/upper-a"))).usedBy).toEqual([{ id: "upper", name: "Upper", slots: [{ id: "s1", label: "A" }] }]);
+    const archived = await body(await call("/api/workouts/upper-a/archive", json("POST", { expectedVersion: 2 })));
+    expect(archived).toMatchObject({ workout: { archivedAt: expect.any(String) }, usedBy: [{ id: "upper" }] });
+    expect((await body(await call("/api/snapshot"))).blocked).toEqual([{ id: "upper-a", runnable: false, name: "Upper A", reason: "archived" }]);
+
+    expect(await body(await call("/api/programs/upper/archive", json("POST", { expectedVersion: 2 })))).toMatchObject({ program: { archivedAt: expect.any(String) } });
+    expect(await body(await call("/api/programs"))).toEqual([]);
+    expect((await body(await call("/api/programs?include_archived=true"))).map((p: { id: string }) => p.id)).toEqual(["upper"]);
+    expect(await body(await call("/api/programs/upper/unarchive", json("POST", { expectedVersion: 3 })))).toMatchObject({ program: { version: 4, archivedAt: null } });
+    expect((await call("/api/programs/nope")).status).toBe(404);
+  });
+
   it("a stored doc newer than this Worker is a 503 newer_doc, not a crash", async () => {
     await local.db
       .prepare("INSERT INTO workouts (id, draft_doc, draft_updated_by, draft_updated_at, write_token, created_by, created_at) VALUES ('future', ?1, 'bob', ?2, 't', 'bob', ?2)")
@@ -318,21 +357,29 @@ describe("MCP", () => {
     const tools = result.tools as { name: string; description: string }[];
     expect(tools.map((t) => t.name).sort()).toEqual([
       "archive_exercise",
+      "archive_program",
       "archive_workout",
+      "create_program",
       "create_workout",
       "discard_draft",
+      "edit_program",
       "edit_workout",
       "fill_block",
       "get_exercise",
+      "get_program",
       "get_workout",
+      "list_programs",
       "list_sessions",
       "publish_workout",
       "put_exercise",
       "search_exercises",
       "search_workouts",
       "unarchive_exercise",
+      "unarchive_program",
       "unarchive_workout",
     ]);
+    expect(init.result.instructions).toContain("set its `rhythm`");
+    expect(tools.find((t) => t.name === "create_program")!.description).toContain("You SHOULD set rhythm");
     const edit = tools.find((t) => t.name === "edit_workout")!;
     expect(edit.description).toContain("### Sets");
     expect(edit.description).toContain("`drop` (Drop set");
@@ -402,6 +449,56 @@ describe("MCP", () => {
     expect((await tool(token, "unarchive_exercise", { id: "push-up" })).isError).toBeFalsy();
     expect((await tool(token, "search_exercises", { query: "push" })).data.exercises).toMatchObject([{ id: "push-up" }]);
     expect((await tool(token, "unarchive_exercise", { id: "nope" })).isError).toBe(true);
+  });
+
+  it("programs: create with rhythm, list_programs next-up per person, edit reports removed slots, archive_workout warns", async () => {
+    const alice = await connect("alice");
+    await tool(alice, "create_workout", { workout: UPPER_A });
+    const pub = await tool(alice, "publish_workout", { id: "upper-a", expected_version: 1 });
+    await tool(alice, "create_workout", { workout: { name: "Upper B", blocks: [{ kind: "emom", items: ["pull-up"] }] } });
+    await tool(alice, "publish_workout", { id: "upper-b", expected_version: 1 });
+
+    const c = await tool(alice, "create_program", { program: { name: "Upper", rhythm: "Mon A, Thu B", slots: [{ workout: "upper-a", label: "A" }, { workout: "upper-b", label: "B" }] } });
+    expect(c.isError).toBeFalsy();
+    expect(c.data).toMatchObject({ id: "upper", version: 1, rhythm: "Mon A, Thu B", mode: "loop", next: { person: "alice", state: "next", slot: "s1", label: "A", workout: "upper-a" } });
+    expect(c.data.markdown).toContain("[s2] B: Upper B (upper-b)");
+    const bad = await tool(alice, "create_program", { program: { name: "Typo", slots: ["upper-a", "upper-c"] } });
+    expect(bad.isError).toBe(true);
+    expect(bad.text).toContain("slot 1 failed");
+
+    // Alice ran A from the program on her phone.
+    const s = { id: crypto.randomUUID(), workoutId: "upper-a", revisionId: pub.data.published.revision_id, finishedAt: "2026-12-12T18:40:00.000Z", program: { programId: "upper", slotId: "s1" } };
+    expect((await call("/api/sessions", json("POST", s))).status).toBe(201);
+
+    const bob = await connect("bob");
+    expect((await tool(bob, "list_programs", {})).data.programs).toMatchObject([{ id: "upper", next: { person: "bob", slot: "s1" } }]);
+    expect((await tool(bob, "list_programs", { person: "alice" })).data.programs).toMatchObject([
+      { id: "upper", next: { person: "alice", slot: "s2", workout_name: "Upper B", last: { slot: "s1", finished_at: "2026-12-12T18:40:00.000Z" } } },
+    ]);
+    expect((await tool(alice, "get_program", { id: "upper" })).data.next).toMatchObject({ slot: "s2" });
+    const sessions = await tool(bob, "list_sessions", { program_id: "upper", since: "2026-12-01" });
+    expect(sessions.data.sessions).toMatchObject([{ id: s.id, program_id: "upper", program_name: "Upper", slot_id: "s1" }]);
+
+    const e = await tool(bob, "edit_program", { id: "upper", expected_version: 1, ops: [{ op: "removeSlot", slotId: "s2" }, { op: "addSlots", slots: ["upper-b"] }] });
+    expect(e.data).toMatchObject({ version: 2, created: ["s3"], removed: ["s2"], updated_by: "bob" });
+    expect(e.data.note).toContain("no longer count");
+    const stale = await tool(bob, "edit_program", { id: "upper", expected_version: 1, ops: [{ op: "setMeta", name: "x" }] });
+    expect(stale.isError).toBe(true);
+    expect(stale.text).toContain("it is now version 2");
+
+    expect((await tool(alice, "get_workout", { id: "upper-b" })).data.programs).toEqual([{ id: "upper", name: "Upper", slots: [{ id: "s3", label: null }] }]);
+    const archived = await tool(alice, "archive_workout", { id: "upper-b", expected_version: 2 });
+    expect(archived.data.note).toContain("Still in Upper (s3)");
+    expect((await tool(alice, "get_program", { id: "upper" })).data).toMatchObject({
+      slots: [{ id: "s1" }, { id: "s3", unrunnable: "archived" }],
+      next: { slot: "s1", skipped: [{ slot: "s3", reason: "archived" }] },
+    });
+
+    const a = await tool(alice, "archive_program", { id: "upper", expected_version: 2 });
+    expect(a.data).toMatchObject({ archived: true, version: 3 });
+    expect((await tool(alice, "list_programs", {})).data.programs).toEqual([]);
+    expect((await tool(alice, "list_programs", { include_archived: true })).data.programs).toMatchObject([{ id: "upper", archived: true }]);
+    expect((await tool(alice, "unarchive_program", { id: "upper", expected_version: 3 })).data).toMatchObject({ archived: false, version: 4 });
   });
 
   it("create_workout names the failing block", async () => {

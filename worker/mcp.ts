@@ -1,7 +1,8 @@
 /**
  * MCP tools. Same shape as fridge-door worker/mcp.ts: one stateless McpServer per request, bound to
  * the OAuth user, so Claude acts as that household member. Every workout write goes through
- * workoutStore (worker/workouts.ts); this file only maps tool input -> store call -> tool result.
+ * workoutStore (worker/workouts.ts), every program write through programStore (worker/programs.ts);
+ * this file only maps tool input -> store call -> tool result.
  *
  * Kind documentation in descriptions is GENERATED from the registry (kindsReference()), so adding a
  * kind updates what Claude is told without touching this file.
@@ -16,11 +17,15 @@ import { checkPublishable, type WorkoutDoc, WorkoutDocInputSchema } from "../sha
 import { NOTES_MARKDOWN } from "../shared/markdown";
 import { docToMarkdown, estimateSeconds } from "../shared/workout/derive";
 import { EditOpSchema } from "../shared/workout/ops";
+import { ProgramDocInputSchema, ProgramIdSchema, RHYTHM_DESCRIPTION } from "../shared/program/doc";
+import { ProgramOpSchema, programToMarkdown } from "../shared/program/ops";
+import { availabilityOf, currentRuns, type NextUp, type ProgramRun, slotLabel, whatsNext, type Workouts } from "../shared/program/progress";
 import { archiveExercise, createExercise, type ExerciseWrite, getExercise, replaceExercise, unarchiveExercise } from "./exercises";
-import { listSessions } from "./sessions";
+import type { ProgramStore, ProgramView, ProgramWrite } from "./programs";
+import { latestRuns, listSessions } from "./sessions";
 import type { WorkoutStore, WorkoutView, WriteResult } from "./workouts";
 
-export type McpContext = { db: D1Database; user: string; origin: string; store: WorkoutStore; library: () => Promise<Library> };
+export type McpContext = { db: D1Database; user: string; origin: string; store: WorkoutStore; programs: ProgramStore; library: () => Promise<Library> };
 
 type ToolResult = {
   content: { type: "text"; text: string }[];
@@ -58,6 +63,8 @@ function serverInstructions(user: string): string {
     "Every write takes expected_version and returns the new version; pass that one to your next write.",
     "Exercise ids are slugs from search_exercises. Unknown ids are rejected; never invent one, create it with put_exercise if the user wants it.",
     "Sessions are read-only for you: list_sessions shows what was run and the comments people left.",
+    "A program is an ordered rotation of workouts (slots): whoever feels like training does the next slot. Where each person stands is derived from their sessions, never stored; list_programs answers \"what should I train next?\" for anyone. Program edits go live at once (no drafts).",
+    "When you create a program, set its `rhythm`: a soft week suggestion in plain words (e.g. \"Mon+Tue A, Wed rest, Thu+Fri B, Sun rest\"). It is advisory and shown on the program card; the slot order alone decides what is next.",
   ].join("\n");
 }
 
@@ -143,7 +150,62 @@ const CREATE_EXAMPLE = JSON.stringify({
   },
 });
 
-export function createWorgServer({ db, user, store, library }: McpContext): McpServer {
+/** Every workout (archived and draft-only included) as progress.ts sees it: runnable, or why not. */
+async function loadWorkouts(store: WorkoutStore): Promise<Workouts> {
+  const views = (await Promise.all((["published", "draft"] as const).map((layer) => store.list({ layer, includeArchived: true })))).flat();
+  return new Map(views.map((v) => [v.id, availabilityOf(v)]));
+}
+
+function describeNext(doc: ProgramView["doc"], next: NextUp): Record<string, unknown> {
+  const last = (r: ProgramRun | null) => r && { slot: r.slotId, finished_at: r.finishedAt };
+  const skipped = next.skipped.map((s) => ({ slot: s.slot.id, workout: s.slot.workout, reason: s.reason }));
+  switch (next.state) {
+    case "next":
+      return { state: "next", slot: next.slot.id, label: slotLabel(doc, next.slot), workout: next.workout.id, workout_name: next.workout.name, last: last(next.last), skipped };
+    case "finished":
+      return { state: "finished", last: last(next.last), skipped, hint: "mode once: every slot is done. Running any slot again restarts from there." };
+    case "empty":
+      return { state: "empty", last: last(next.last), skipped };
+  }
+}
+
+/** The program as Claude sees it after any read or write, with `next` for `person`. */
+function describeProgram(v: ProgramView, workouts: Workouts, runs: readonly ProgramRun[], person: string): Record<string, unknown> {
+  const [entry] = whatsNext([{ id: v.id, doc: v.doc }], runs, workouts);
+  const name = (id: string) => workouts.get(id)?.name ?? null;
+  return {
+    id: v.id,
+    version: v.version,
+    name: v.doc.name,
+    rhythm: v.doc.rhythm ?? null,
+    mode: v.doc.mode,
+    archived: v.archivedAt !== null,
+    updated_by: v.updatedBy,
+    updated_at: v.updatedAt,
+    slots: v.doc.slots.map((s) => {
+      const a = workouts.get(s.workout);
+      return { id: s.id, label: s.label ?? null, workout: s.workout, workout_name: name(s.workout), ...(a?.runnable ? {} : { unrunnable: a ? a.reason : "missing" }) };
+    }),
+    next: { person, ...describeNext(v.doc, entry!.next) },
+    markdown: programToMarkdown(v.doc, name),
+  };
+}
+
+function programFailure(id: string, r: Exclude<ProgramWrite, { ok: true }>, workouts: Workouts, runs: readonly ProgramRun[], person: string, what: (opIndex: number) => string): ToolResult {
+  switch (r.reason) {
+    case "conflict":
+      return fail(
+        `Not saved: program "${id}" changed since the version you sent (it is now version ${r.current.version}). Nothing was applied. The current state is below; redo your change against it.`,
+        { current: describeProgram(r.current, workouts, runs, person) },
+      );
+    case "not_found":
+      return fail(`No program "${id}". Use list_programs to find ids.`);
+    case "invalid_op":
+      return fail(`Not saved: ${what(r.error.opIndex)} failed: ${r.error.message}. Nothing was applied; fix it and send the whole batch again.`, { op_index: r.error.opIndex });
+  }
+}
+
+export function createWorgServer({ db, user, store, programs, library }: McpContext): McpServer {
   const server = new McpServer({ name: "worg", version: "1.0.0" }, { instructions: serverInstructions(user) });
 
   // ---- exercises ----
@@ -266,14 +328,14 @@ export function createWorgServer({ db, user, store, library }: McpContext): McpS
     "get_workout",
     {
       description:
-        "One workout: version (pass it to your next write), status, the doc edits apply to (the draft if there is one, else the published version) as JSON and as markdown with block/item ids, estimated duration, the draft's publish problems, and the published revision (with its own markdown when a draft differs from it).",
+        "One workout: version (pass it to your next write), status, the doc edits apply to (the draft if there is one, else the published version) as JSON and as markdown with block/item ids, estimated duration, the draft's publish problems, the published revision (with its own markdown when a draft differs from it), and `programs`: the live programs with a slot pointing at it.",
       inputSchema: z.object({ id: WorkoutId }),
       annotations: READ,
     },
     async ({ id }) => {
-      const [view, lib] = await Promise.all([store.get(id), library()]);
+      const [view, lib, usedBy] = await Promise.all([store.get(id), library(), programs.usedBy(id)]);
       if (!view) return fail(`No workout "${id}". Use search_workouts (layer "draft" for drafts) to find ids.`);
-      return ok(describeWorkout(view, lib));
+      return ok({ ...describeWorkout(view, lib), programs: usedBy });
     },
   );
   server.registerTool(
@@ -354,11 +416,20 @@ export function createWorgServer({ db, user, store, library }: McpContext): McpS
     "archive_workout",
     {
       description:
-        "Archive a workout, published or not: it disappears from the run list and the drafts list, but nothing is deleted (revisions and sessions stay). Reversible with unarchive_workout. Archiving an archived workout is a no-op.",
+        "Archive a workout, published or not: it disappears from the run list and the drafts list, but nothing is deleted (revisions and sessions stay). Programs with a slot pointing at it skip that slot until it is restored (the result lists them under `programs`). Reversible with unarchive_workout. Archiving an archived workout is a no-op.",
       inputSchema: z.object({ id: WorkoutId, expected_version: Version }),
       annotations: { ...WRITE, destructiveHint: true },
     },
-    async ({ id, expected_version }) => written(id, await store.archive(id, expected_version), await library()),
+    async ({ id, expected_version }) => {
+      const [r, lib] = await Promise.all([store.archive(id, expected_version), library()]);
+      if (!r.ok) return writeFailure(id, r, lib);
+      const usedBy = await programs.usedBy(id);
+      const note =
+        usedBy.length === 0
+          ? null
+          : `Still in ${usedBy.map((p) => `${p.name} (${p.slots.map((s) => s.label ?? s.id).join(", ")})`).join("; ")}: those programs now skip it until it is restored.`;
+      return ok({ ...describeWorkout(r.view, lib), programs: usedBy, ...(note ? { note } : {}) });
+    },
   );
   server.registerTool(
     "unarchive_workout",
@@ -376,17 +447,23 @@ export function createWorgServer({ db, user, store, library }: McpContext): McpS
     "list_sessions",
     {
       description:
-        "Finished sessions, newest first: who ran which workout (and which published revision), when, and the comment they left. Default: everyone in the household, the last 30 days. `since` is a date (YYYY-MM-DD).",
+        "Finished sessions, newest first: who ran which workout (and which published revision), when, the comment they left, and the program slot the run filled (program_id, slot_id; null when it was run outside a program). Default: everyone in the household, the last 30 days. `since` is a date (YYYY-MM-DD).",
       inputSchema: z.object({
         person: z.string().optional(),
         workout_id: WorkoutId.optional(),
+        program_id: ProgramIdSchema.optional(),
         since: z.iso.date().optional(),
         limit: z.number().int().min(1).max(200).default(50),
       }),
       annotations: READ,
     },
-    async ({ person, workout_id, since, limit }) => {
-      const sessions = await listSessions(db, { person, workoutId: workout_id, since: since ?? daysAgo(30), limit });
+    async ({ person, workout_id, program_id, since, limit }) => {
+      const sessions = await listSessions(db, { person, workoutId: workout_id, programId: program_id, since: since ?? daysAgo(30), limit });
+      const programNames = new Map<string, string>();
+      for (const id of new Set(sessions.flatMap((s) => (s.program ? [s.program.programId] : [])))) {
+        const p = await programs.get(id);
+        if (p) programNames.set(id, p.doc.name);
+      }
       const names = new Map<string, string>();
       for (const id of new Set(sessions.map((s) => s.workoutId))) {
         const v = await store.get(id);
@@ -401,9 +478,129 @@ export function createWorgServer({ db, user, store, library }: McpContext): McpS
           revision_id: s.revisionId,
           finished_at: s.finishedAt,
           comment: s.comment ?? null,
+          program_id: s.program?.programId ?? null,
+          program_name: s.program ? (programNames.get(s.program.programId) ?? null) : null,
+          slot_id: s.program?.slotId ?? null,
         })),
       });
     },
+  );
+
+  // ---- programs ----
+  const Person = z.string().optional().describe(`Whose position to show (a household login). Default: you (${user}).`);
+  const ProgramId = ProgramIdSchema.describe("Program id, from list_programs");
+  const ProgramVersion = z
+    .number()
+    .int()
+    .positive()
+    .describe("The `version` from your last list_programs/get_program/edit result. A stale version is rejected with the current program; re-read and redo your change.");
+  /** What every program read and write needs besides the view: every workout's availability and the person's runs. */
+  const progressOf = async (person: string, views: readonly ProgramView[]) => {
+    const [workouts, runs] = await Promise.all([loadWorkouts(store), latestRuns(db, person)]);
+    return { workouts, runs: currentRuns(views.map((v) => ({ id: v.id, doc: v.doc })), runs) };
+  };
+  const programWritten = async (id: string, r: ProgramWrite, what: (opIndex: number) => string = (n) => `op ${n}`): Promise<ToolResult> => {
+    const view = r.ok ? r.view : r.reason === "conflict" ? r.current : null;
+    const { workouts, runs } = await progressOf(user, view ? [view] : []);
+    if (!r.ok) return programFailure(id, r, workouts, runs, user, what);
+    const removed = r.removed ?? [];
+    return ok({
+      ...describeProgram(r.view, workouts, runs, user),
+      ...(r.created ? { created: r.created } : {}),
+      ...(removed.length > 0
+        ? { removed, note: `Removed slots ${removed.join(", ")}: runs that filled them no longer count, so people whose last run was one of them continue from their newest run of a remaining slot.` }
+        : {}),
+    });
+  };
+  const OPS_DOC = [
+    "Ops (slots are addressed by the ids in the program's markdown, s1, s2, ...; ids are never reused):",
+    `- setMeta{name?, rhythm?, notes?, mode?}: rhythm and notes take null to clear. rhythm: ${RHYTHM_DESCRIPTION}`,
+    "- addSlots{slots: [workout id | {workout, label}], at?}: new slots get fresh ids; `at` = 0-based position, default end. The same workout may appear in several slots.",
+    "- removeSlot{slotId}: runs of a removed slot stop counting (the result lists them in `removed`).",
+    "- moveSlot{slotId, to}",
+    "- updateSlot{slotId, workout?, label?}: repoint a slot to another workout or relabel it (label null clears). The slot keeps its id, so nobody loses their place.",
+  ].join("\n");
+
+  server.registerTool(
+    "list_programs",
+    {
+      description:
+        "\"What should I train next?\" lands here. Every live program (most due first: trained longest ago, then never-started ones) with its slots and `next` for `person`: the slot and workout to do next, and the run the position hangs on. Slots whose workout is archived or not published are listed with `unrunnable` and skipped. `version` is what edit_program needs.",
+      inputSchema: z.object({ person: Person, include_archived: z.boolean().default(false) }),
+      annotations: READ,
+    },
+    async ({ person, include_archived }) => {
+      const who = person ?? user;
+      const views = await programs.list({ includeArchived: include_archived });
+      const { workouts, runs } = await progressOf(who, views);
+      const order = whatsNext(views.map((v) => ({ id: v.id, doc: v.doc })), runs, workouts).map((e) => e.programId);
+      const byId = new Map(views.map((v) => [v.id, v]));
+      return ok({ person: who, programs: order.map((id) => describeProgram(byId.get(id)!, workouts, runs, who)) });
+    },
+  );
+  server.registerTool(
+    "get_program",
+    {
+      description: "One program: version, name, rhythm, mode, its slots with ids and workout names, markdown, and `next` for `person`.",
+      inputSchema: z.object({ id: ProgramId, person: Person }),
+      annotations: READ,
+    },
+    async ({ id, person }) => {
+      const view = await programs.get(id);
+      if (!view) return fail(`No program "${id}". Use list_programs to find ids.`);
+      const who = person ?? user;
+      const { workouts, runs } = await progressOf(who, [view]);
+      return ok(describeProgram(view, workouts, runs, who));
+    },
+  );
+  server.registerTool(
+    "create_program",
+    {
+      description: [
+        "Create a program: an ordered rotation of workouts. It is live at once (no draft). `slots` are workout ids from search_workouts in order, or {workout, label} (label: a short chip like \"A\" or \"Mon\").",
+        "mode loop (default) repeats forever (A, B, A, B, ...); mode once is a finite plan, finished after its last slot (write an 8-week plan as its 24 slots).",
+        `You SHOULD set rhythm when creating a program. ${RHYTHM_DESCRIPTION}`,
+        "Archived or unpublished workouts may sit in a slot and are skipped until they can be run. An error names the failing slot by its 0-based index; nothing is saved.",
+        'Example: {"program":{"name":"Upper","rhythm":"Mon A, Thu B, rest between","slots":[{"workout":"upper-a","label":"A"},{"workout":"upper-b","label":"B"}]}}',
+      ].join("\n"),
+      inputSchema: z.object({ program: ProgramDocInputSchema }),
+      annotations: WRITE,
+    },
+    async ({ program }) => programWritten(program.name, await programs.create(program), (n) => (n < 0 ? "the program's name/rhythm/notes/mode" : `slot ${n}`)),
+  );
+  server.registerTool(
+    "edit_program",
+    {
+      description: [
+        "Apply edit ops to a program; it is live at once. All ops apply or none; an error names the failing op index (0-based).",
+        OPS_DOC,
+        'Example: {"id":"upper","expected_version":3,"ops":[{"op":"addSlots","slots":["mobility-a"],"at":1},{"op":"setMeta","rhythm":"Mon A, Wed mobility, Fri B"}]}',
+        "Returns the new version, the slot ids this batch created, the ones it removed, and `next` for you.",
+      ].join("\n"),
+      inputSchema: z.object({ id: ProgramId, expected_version: ProgramVersion, ops: z.array(ProgramOpSchema).min(1).max(50) }),
+      annotations: WRITE,
+    },
+    async ({ id, expected_version, ops }) => programWritten(id, await programs.edit(id, expected_version, ops)),
+  );
+  server.registerTool(
+    "archive_program",
+    {
+      description:
+        "Archive a program: it leaves the program list; nothing is deleted, sessions keep their program tag. Reversible with unarchive_program. Archiving an archived program is a no-op.",
+      inputSchema: z.object({ id: ProgramId, expected_version: ProgramVersion }),
+      annotations: { ...WRITE, destructiveHint: true },
+    },
+    async ({ id, expected_version }) => programWritten(id, await programs.archive(id, expected_version)),
+  );
+  server.registerTool(
+    "unarchive_program",
+    {
+      description:
+        "Restore an archived program as it was; everyone continues where their sessions left them. Find archived programs with list_programs include_archived. Unarchiving a live program is a no-op.",
+      inputSchema: z.object({ id: ProgramId, expected_version: ProgramVersion }),
+      annotations: WRITE,
+    },
+    async ({ id, expected_version }) => programWritten(id, await programs.unarchive(id, expected_version)),
   );
 
   // ---- reference resources ----

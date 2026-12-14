@@ -5,7 +5,8 @@ import { compileTimeline, DEFAULT_READY_SECONDS } from "../../shared/runner/comp
 import { buildDoc } from "../../shared/workout/ops";
 import { loadLibrary } from "../../worker/exercises";
 import worker from "../../worker/index";
-import { EB_EQUIPMENT_TAGS, EB_TIMER, ebExercise, ebPresetDoc, seed } from "../../worker/seed";
+import { knownWorkoutIds, programStore } from "../../worker/programs";
+import { EB_EQUIPMENT_TAGS, EB_TIMER, ebExercise, ebPresetDoc, ebPrograms, SEED_RHYTHM, seed } from "../../worker/seed";
 import { EB_EXERCISES, EB_PRESETS } from "../../worker/seedData";
 import { workoutStore } from "../../worker/workouts";
 import { authedRequest, type Local, resetDb, startLocal, TEST_LOGINS, TEST_SECRET } from "./miniflare";
@@ -67,6 +68,23 @@ describe("EB preset mapping (pure)", () => {
   });
 });
 
+describe("EB programs (pure)", () => {
+  it("pairs the A/B presets into four loop programs, A before B, each with a rhythm", () => {
+    expect(ebPrograms(EB_PRESETS)).toEqual(
+      ["Lower + Core", "Upper", "Mobility", "HIIT"].map((name) => ({
+        name,
+        rhythm: SEED_RHYTHM,
+        mode: "loop",
+        slots: [
+          { workout: `${name === "Lower + Core" ? "lower-core" : name.toLowerCase()}-a`, label: "A" },
+          { workout: `${name === "Lower + Core" ? "lower-core" : name.toLowerCase()}-b`, label: "B" },
+        ],
+      })),
+    );
+    expect(ebPrograms([{ id: "x", name: "Solo", focus: "", exerciseIds: [] }])).toEqual([]);
+  });
+});
+
 describe("seed against D1", () => {
   it("imports every exercise and publishes every preset under its EB id, with revisions from 'seed'", async () => {
     const report = await seed(local.db, "alice");
@@ -86,6 +104,10 @@ describe("seed against D1", () => {
     }
     const { results } = await local.db.prepare("SELECT DISTINCT source FROM workout_revisions").all<{ source: string }>();
     expect(results).toEqual([{ source: "seed" }]);
+
+    expect(report.programs).toEqual({ created: ["lower-core", "upper", "mobility", "hiit"], existing: [], failed: [] });
+    const programs = await programStore(local.db, { user: "alice", via: "app" }, () => knownWorkoutIds(local.db)).list();
+    expect(programs.map((p) => [p.id, p.doc.slots.map((s) => s.workout)])).toContainEqual(["upper", ["upper-a", "upper-b"]]);
   });
 
   it("is idempotent: a second run inserts and publishes nothing and keeps edits", async () => {
@@ -95,6 +117,7 @@ describe("seed against D1", () => {
     expect(again.exercises).toEqual({ inserted: 0, existing: EB_EXERCISES.length });
     expect(again.workouts.published).toEqual([]);
     expect(again.workouts.existing).toEqual(EB_PRESETS.map((p) => p.id));
+    expect(again.programs).toEqual({ created: [], existing: ["lower-core", "upper", "mobility", "hiit"], failed: [] });
     const { results } = await local.db.prepare("SELECT COUNT(*) AS n FROM workout_revisions").all<{ n: number }>();
     expect(results[0]!.n).toBe(EB_PRESETS.length);
     expect((await loadLibrary(local.db)).get("cat-cow" as ExerciseId)?.name).toBe("Cat-cow (edited)");

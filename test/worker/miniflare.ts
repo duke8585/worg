@@ -42,7 +42,7 @@ export async function startLocal(): Promise<Local> {
 /** Empty every table. workouts and workout_revisions reference each other, so the FK check waits for the commit. */
 export async function resetDb(db: D1Database): Promise<void> {
   await db.batch(
-    ["PRAGMA defer_foreign_keys = ON", "DELETE FROM sessions", "DELETE FROM workout_exercises", "DELETE FROM workout_revisions", "DELETE FROM workouts", "DELETE FROM exercises"].map(
+    ["PRAGMA defer_foreign_keys = ON", "DELETE FROM sessions", "DELETE FROM programs", "DELETE FROM workout_exercises", "DELETE FROM workout_revisions", "DELETE FROM workouts", "DELETE FROM exercises"].map(
       (s) => db.prepare(s),
     ),
   );
