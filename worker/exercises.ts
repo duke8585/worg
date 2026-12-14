@@ -4,6 +4,7 @@
  * Writes use updated_at as the optimistic concurrency token (fridge-door's expected_updated_at pattern).
  * There is no DELETE: archive sets archived_at, so workout references never dangle.
  */
+import { insertWithFreeSlug, slugify } from "./slug";
 import { type Exercise, type ExerciseId, type ExerciseInput, type Library, libraryOf } from "../shared/exercise";
 
 type ExerciseRow = {
@@ -41,40 +42,6 @@ const toExercise = (r: ExerciseRow): Exercise => ({
   archivedAt: r.archived_at,
 });
 
-/** Lowercase slug for ids derived from names (exercises and workouts). May be empty for a name without letters or digits. */
-export const slugify = (name: string, max = 70): string =>
-  name
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .slice(0, max)
-    .replace(/^-+|-+$/g, "");
-
-/** `base`, else `base-2`, `base-3`, ... whichever is not in `taken`. */
-export function freeSlug(base: string, taken: ReadonlySet<string>): string {
-  if (!taken.has(base)) return base;
-  for (let n = 2; ; n++) if (!taken.has(`${base}-${n}`)) return `${base}-${n}`;
-}
-
-/**
- * Insert a row whose id is the free slug of `base` in `table` (exercises, workouts, programs). Two creates of the
- * same name can race for one id: the loser's INSERT fails on the primary key and it picks again (up to 3 tries).
- */
-export async function insertWithFreeSlug(db: D1Database, table: "exercises" | "workouts" | "programs", base: string, insert: (id: string) => Promise<unknown>): Promise<string> {
-  for (let attempt = 0; ; attempt++) {
-    const { results } = await db.prepare(`SELECT id FROM ${table} WHERE id = ?1 OR id LIKE ?1 || '-%'`).bind(base).all<{ id: string }>();
-    const id = freeSlug(base, new Set(results.map((r) => r.id)));
-    try {
-      await insert(id);
-      return id;
-    } catch (e) {
-      if (attempt < 2 && String(e).includes("UNIQUE constraint failed")) continue;
-      throw e;
-    }
-  }
-}
-
 /** Every exercise, archived included: workouts may reference archived ones and render them as archived. */
 export async function loadLibrary(db: D1Database): Promise<Library> {
   const { results } = await db.prepare("SELECT * FROM exercises ORDER BY name").all<ExerciseRow>();
@@ -104,7 +71,7 @@ const columns = (e: ExerciseInput) => [
 
 /** A new exercise; its id is the slug of its name, made unique. */
 export async function createExercise(db: D1Database, input: ExerciseInput, user: string, now: string): Promise<Exercise> {
-  const id = await insertWithFreeSlug(db, "exercises", slugify(input.name) || "exercise", (id) =>
+  const { id } = await insertWithFreeSlug(db, "exercises", slugify(input.name) || "exercise", (id) =>
     db
       .prepare(
         `INSERT INTO exercises (id, name, groups_json, tags_json, equipment_json, intensity, side_mode, description, notes, links_json, video_url,

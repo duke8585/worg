@@ -1,8 +1,9 @@
 /**
  * What every stored JSON doc aggregate (workouts in shared/workout/upcast.ts, programs in shared/program/doc.ts) shares:
  * the step chain from the stored schemaVersion up to the current one, and the two errors a read can end in.
- * Each aggregate keeps its own steps and its own read function (readDoc, readProgramDoc).
+ * Each aggregate keeps its own steps and schema; its read function (readDoc, readProgramDoc) is one readVersioned call.
  */
+import type { z } from "zod";
 export type Json = Record<string, unknown>;
 export type Steps = Readonly<Record<number, (doc: Json) => Json>>;
 
@@ -42,4 +43,14 @@ export function parseStored<T>(json: string, read: (raw: unknown) => T, noun: st
     throw new StoredDocError(`stored ${noun} is not JSON`, undefined);
   }
   return read(raw);
+}
+
+/**
+ * Upcast, then validate with the aggregate's current schema. A doc that fails validation after upcasting is a
+ * StoredDocError (a bug; never silently dropped); a newer version is a NewerDocError.
+ */
+export function readVersioned<S extends z.ZodType>(json: unknown, spec: { steps: Steps; target: number; schema: S; noun: string }): z.output<S> {
+  const parsed = spec.schema.safeParse(upcast(json, spec.steps, spec.target, spec.noun));
+  if (!parsed.success) throw new StoredDocError(`stored ${spec.noun} is invalid: ${parsed.error.message}`, (json as Json).schemaVersion);
+  return parsed.data;
 }

@@ -13,7 +13,8 @@
  */
 import { z } from "zod";
 import { NOTES_MARKDOWN } from "../markdown";
-import { StoredDocError, type Steps, upcast } from "../storedDoc";
+import { readVersioned, type Steps } from "../storedDoc";
+import { WorkoutIdSchema } from "../workout/doc";
 
 export const CURRENT_PROGRAM_SCHEMA_VERSION = 1 as const;
 
@@ -29,9 +30,6 @@ export const ProgramIdSchema = z.string().min(1).max(80);
  */
 export const SlotIdSchema = z.string().regex(/^s[1-9]\d*$/, "a slot id like s3");
 export type SlotId = z.infer<typeof SlotIdSchema>;
-
-/** Workout ids are plain slugs (shared/session.ts, worker/workouts.ts). */
-export const WorkoutIdSchema = z.string().min(1).max(80);
 
 export const LabelSchema = z.string().trim().min(1).max(24).describe('Short chip shown with the slot: "A", "Mon", "W3 D2". Display only.');
 
@@ -90,7 +88,7 @@ export const ProgramDocSchema = z
     }
   });
 export type ProgramDoc = z.infer<typeof ProgramDocSchema>;
-export type ProgramMeta = Pick<ProgramDoc, "name" | "rhythm" | "notes" | "mode">;
+type ProgramMeta = Pick<ProgramDoc, "name" | "rhythm" | "notes" | "mode">;
 
 /** A slot in authoring form: a bare workout id, or {workout, label}. */
 export const SlotInputSchema = z.union([WorkoutIdSchema, z.object({ workout: WorkoutIdSchema, label: LabelSchema.optional() }).strict()]);
@@ -121,8 +119,5 @@ export const emptyProgram = (m: ProgramMeta): ProgramDoc => ({ schemaVersion: CU
  * The only way stored JSON (D1 programs.doc, the SPA's snapshot) becomes a ProgramDoc: upcast, then parse.
  * Throws StoredDocError / NewerDocError like readDoc. biome bans importing ProgramDocSchema in worker/ and src/.
  */
-export function readProgramDoc(json: unknown): ProgramDoc {
-  const parsed = ProgramDocSchema.safeParse(upcast(json, PROGRAM_STEPS, CURRENT_PROGRAM_SCHEMA_VERSION, "program"));
-  if (!parsed.success) throw new StoredDocError(`stored program is invalid: ${parsed.error.message}`, (json as { schemaVersion?: unknown }).schemaVersion);
-  return parsed.data;
-}
+export const readProgramDoc = (json: unknown): ProgramDoc =>
+  readVersioned(json, { steps: PROGRAM_STEPS, target: CURRENT_PROGRAM_SCHEMA_VERSION, schema: ProgramDocSchema, noun: "program" });

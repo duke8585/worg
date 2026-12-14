@@ -16,7 +16,7 @@
  *
  * Steps so far: 2 = the sets ladder model (setsV1toV2 below). A step sets `schemaVersion` itself.
  */
-import { type Json, StoredDocError, type Steps, upcast } from "../storedDoc";
+import { type Json, readVersioned, type Steps } from "../storedDoc";
 import { CURRENT_SCHEMA_VERSION, type WorkoutDoc, WorkoutDocSchema } from "./doc";
 
 /** Step to version N, keyed by N. Contiguous from 2 to CURRENT_SCHEMA_VERSION (asserted by a unit test). */
@@ -43,15 +43,11 @@ function setsV1toV2(json: Json): Json {
 }
 
 /**
- * Upcast (shared/storedDoc.ts) then validate. Throws StoredDocError for a version newer than this build knows (an old
+ * Upcast then validate (shared/storedDoc.ts readVersioned). Throws StoredDocError for a version newer than this build knows (an old
  * cached SPA reading a doc written by a newer Worker: the SPA should prompt to reload) or for a doc
  * that fails validation after upcasting (a bug; never silently dropped).
  */
-export function readDoc(json: unknown): WorkoutDoc {
-  const parsed = WorkoutDocSchema.safeParse(upcast(json, STEPS, CURRENT_SCHEMA_VERSION, "workout"));
-  if (!parsed.success) throw new StoredDocError(`stored workout is invalid: ${parsed.error.message}`, (json as Json).schemaVersion);
-  return parsed.data;
-}
+export const readDoc = (json: unknown): WorkoutDoc => readVersioned(json, { steps: STEPS, target: CURRENT_SCHEMA_VERSION, schema: WorkoutDocSchema, noun: "workout" });
 
 /** Helper for steps: apply `f` to every block of one kind, as plain JSON. */
 export function mapBlocks(doc: Json, kind: string, f: (block: Json) => Json): Json {

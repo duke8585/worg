@@ -246,6 +246,11 @@ describe("REST", () => {
 
     expect(await body(await call("/api/programs/upper/archive", json("POST", { expectedVersion: 2 })))).toMatchObject({ program: { archivedAt: expect.any(String) } });
     expect(await body(await call("/api/programs"))).toEqual([]);
+    // Archived: not in `programs`, but its runs and slot workouts are, so a restore shows the right next slot at once.
+    const archivedSnap = await body(await call("/api/snapshot"));
+    expect(archivedSnap.programs).toEqual([]);
+    expect(archivedSnap.myRuns).toEqual([{ sessionId: s.id, programId: "upper", slotId: "s1", finishedAt: "2026-12-12T18:40:00.000Z" }]);
+    expect(Object.keys(archivedSnap.availability)).toEqual(["upper-a"]);
     expect((await body(await call("/api/programs?include_archived=true"))).map((p: { id: string }) => p.id)).toEqual(["upper"]);
     // Like an archived workout, an archived program stays editable; the edit shows once it is restored.
     expect(await body(await call("/api/programs/upper/ops", json("POST", { expectedVersion: 3, ops: [{ op: "setMeta", rhythm: "Mon" }] })))).toMatchObject({

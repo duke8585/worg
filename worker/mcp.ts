@@ -13,18 +13,19 @@ import { EquipmentSchema, type Exercise, ExerciseIdSchema, ExerciseInputSchema, 
 import { FillRequestSchema, findExercises } from "../shared/fillers";
 import { BlockIdSchema } from "../shared/kinds/kind";
 import { BlockKindSchema, blockVariant, kindLabel, kindsReference } from "../shared/kinds/registry";
-import { checkPublishable, type WorkoutDoc, WorkoutDocInputSchema } from "../shared/workout/doc";
+import { checkPublishable, type WorkoutDoc, WorkoutDocInputSchema, WorkoutIdSchema } from "../shared/workout/doc";
 import { NOTES_MARKDOWN } from "../shared/markdown";
 import { docToMarkdown, estimateSeconds } from "../shared/workout/derive";
 import { EditOpSchema } from "../shared/workout/ops";
 import { ProgramIdSchema } from "../shared/program/doc";
+import { usesText } from "../shared/program/progress";
 import { archiveExercise, createExercise, type ExerciseWrite, getExercise, replaceExercise, unarchiveExercise } from "./exercises";
 import { registerProgramTools } from "./mcp/programs";
 import { fail, type McpContext, ok, READ, type ToolResult, WRITE } from "./mcp/tool";
 import { listSessions } from "./sessions";
 import type { WorkoutView, WriteResult } from "./workouts";
 
-const WorkoutId = z.string().min(1).max(80).describe("Workout id, from search_workouts");
+const WorkoutId = WorkoutIdSchema.describe("Workout id, from search_workouts");
 const Version = z
   .number()
   .int()
@@ -355,7 +356,7 @@ export function createWorgServer(ctx: McpContext): McpServer {
       const note =
         usedBy.length === 0
           ? null
-          : `Still in ${usedBy.map((p) => `${p.name} (${p.slots.map((s) => s.label).join(", ")})`).join("; ")}: those programs now skip it until it is restored.`;
+          : `Still in ${usesText(usedBy)}: those programs now skip it until it is restored.`;
       return ok({ ...describeWorkout(r.view, lib), programs: usedBy, ...(note ? { note } : {}) });
     },
   );
@@ -387,13 +388,10 @@ export function createWorgServer(ctx: McpContext): McpServer {
     },
     async ({ person, workout_id, program_id, since, limit }) => {
       const sessions = await listSessions(db, { person, workoutId: workout_id, programId: program_id, since: since ?? daysAgo(30), limit });
-      // Each program and workout once, all lookups in parallel.
-      const [programViews, workoutViews] = await Promise.all([
-        Promise.all([...new Set(sessions.flatMap((s) => (s.program ? [s.program.programId] : [])))].map((id) => programs.get(id))),
-        Promise.all([...new Set(sessions.map((s) => s.workoutId))].map((id) => store.get(id))),
-      ]);
-      const programNames = new Map(programViews.flatMap((p) => (p ? [[p.id, p.doc.name] as const] : [])));
-      const names = new Map(workoutViews.flatMap((v) => (v ? [[v.id, (v.published?.doc ?? v.draft!.doc).name] as const] : [])));
+      // Two queries however many sessions: every program (few, tiny) and the workouts these sessions ran.
+      const [programViews, workoutViews] = await Promise.all([programs.list({ includeArchived: true }), store.getMany(sessions.map((s) => s.workoutId))]);
+      const programNames = new Map(programViews.map((p) => [p.id, p.doc.name]));
+      const names = new Map(workoutViews.map((v) => [v.id, (v.published?.doc ?? v.draft!.doc).name]));
       return ok({
         sessions: sessions.map((s) => ({
           id: s.id,

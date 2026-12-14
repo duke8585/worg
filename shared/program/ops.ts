@@ -24,8 +24,8 @@ import {
   SlotIdSchema,
   type SlotInput,
   SlotInputSchema,
-  WorkoutIdSchema,
 } from "./doc";
+import { WorkoutIdSchema } from "../workout/doc";
 
 /** Position in the slot list. Omitted = append. Out of range is clamped, as in workout ops. */
 const At = z.number().int().min(0).optional();
@@ -54,7 +54,7 @@ export const ProgramOpSchema = z.discriminatedUnion("op", [
 export type ProgramOp = z.infer<typeof ProgramOpSchema>;
 
 export type ProgramOpError = { opIndex: number; message: string };
-export type ProgramApplyResult =
+type ProgramApplyResult =
   | {
       ok: true;
       doc: ProgramDoc;

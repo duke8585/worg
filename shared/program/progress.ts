@@ -37,14 +37,14 @@ export type NextUp =
   | { state: "empty"; last: ProgramRun | null; skipped: SkippedSlot[] };
 
 /** The total order of runs: finishedAt as an instant, then session id. Negative when `a` is older. */
-export function compareRuns(a: ProgramRun, b: ProgramRun): number {
+function compareRuns(a: ProgramRun, b: ProgramRun): number {
   const t = Date.parse(a.finishedAt) - Date.parse(b.finishedAt);
   if (t !== 0) return t;
   return a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0;
 }
 
 /** The newest run of a current slot of this program, or null. */
-export function anchorOf(programId: string, doc: ProgramDoc, runs: readonly ProgramRun[]): ProgramRun | null {
+function anchorOf(programId: string, doc: ProgramDoc, runs: readonly ProgramRun[]): ProgramRun | null {
   const slots = new Set(doc.slots.map((s) => s.id));
   let anchor: ProgramRun | null = null;
   for (const r of runs) {
@@ -79,7 +79,26 @@ function launchable(doc: ProgramDoc, index: number, workouts: Workouts): Launch 
   const slot = doc.slots[index]!;
   const a = workouts.get(slot.workout);
   if (a?.runnable) return { slot, index, workout: { id: slot.workout, name: a.name, revisionId: a.revisionId } };
-  return { slot, reason: a ? a.reason : "missing" };
+  return { slot, reason: skipReason(workouts, slot.workout)! };
+}
+
+/** Why a slot pointing at `workoutId` is skipped, or null when it can be played. */
+export function skipReason(workouts: Workouts, workoutId: string): SkipReason | null {
+  const a = workouts.get(workoutId);
+  return a === undefined ? "missing" : a.runnable ? null : a.reason;
+}
+
+/** A workout's display name; its id when the caller knows nothing about it. */
+export const workoutName = (workouts: Workouts, workoutId: string): string => workouts.get(workoutId)?.name ?? workoutId;
+
+/**
+ * What a Start button runs: the next slot, or after a finished once-through the restart. null: nothing to start.
+ * `again` tells the two apart for the label ("Start X" or "Start over with X").
+ */
+export function startOf(next: NextUp): { launch: Launch; again: boolean } | null {
+  if (next.state === "next") return { launch: next, again: false };
+  if (next.state === "finished" && next.restart) return { launch: next.restart, again: true };
+  return null;
 }
 
 function firstRunnable(doc: ProgramDoc, workouts: Workouts): Launch | null {
@@ -90,23 +109,29 @@ function firstRunnable(doc: ProgramDoc, workouts: Workouts): Launch | null {
   return null;
 }
 
-export type ProgramEntry = { id: string; doc: ProgramDoc };
-export type BoardEntry<P extends ProgramEntry = ProgramEntry> = { program: P; next: NextUp };
+/** What progress needs of a program; callers pass richer rows (worker ProgramView, SPA ProgramRow). */
+export type ProgramRef = { id: string; doc: ProgramDoc };
+export type BoardEntry<P extends ProgramRef = ProgramRef> = { program: P; next: NextUp };
+
+/** Programs by name, then id: the one order of every program list. */
+export const byProgramName = (a: ProgramRef, b: ProgramRef): number => a.doc.name.localeCompare(b.doc.name) || a.id.localeCompare(b.id);
 
 /** Newest run of a current slot; null = never started. */
 export const lastRunAt = (e: BoardEntry): string | null => e.next.last?.finishedAt ?? null;
 
 /**
- * "What's next for me?" for every program in one call: the Programs page and MCP list_programs. Most due first: the
- * program trained longest ago, then never-started ones by name. Leaving archived programs out is the caller's job.
+ * "What's next for me?" for every program in one call: the Programs page and MCP list_programs. Programs with something
+ * to run come first, most due first: the program trained longest ago, then never-started ones. Finished and empty
+ * programs follow, by name. Leaving archived programs out is the caller's job.
  */
-export function whatsNext<P extends ProgramEntry>(programs: readonly P[], runs: readonly ProgramRun[], workouts: Workouts): BoardEntry<P>[] {
+export function whatsNext<P extends ProgramRef>(programs: readonly P[], runs: readonly ProgramRun[], workouts: Workouts): BoardEntry<P>[] {
   const board = programs.map((program) => ({ program, next: nextUp(program.id, program.doc, runs, workouts) }));
-  const byName = (a: BoardEntry<P>, b: BoardEntry<P>) => a.program.doc.name.localeCompare(b.program.doc.name);
+  const active = (e: BoardEntry<P>) => (e.next.state === "next" ? 0 : 1);
   return board.sort((a, b) => {
-    const [la, lb] = [lastRunAt(a), lastRunAt(b)];
-    if (la === null || lb === null) return la === lb ? byName(a, b) : la === null ? 1 : -1;
-    return Date.parse(la) - Date.parse(lb) || byName(a, b);
+    if (active(a) !== active(b)) return active(a) - active(b);
+    const [la, lb] = active(a) === 0 ? [lastRunAt(a), lastRunAt(b)] : [null, null];
+    if (la === null || lb === null) return la === lb ? byProgramName(a.program, b.program) : la === null ? 1 : -1;
+    return Date.parse(la) - Date.parse(lb) || byProgramName(a.program, b.program);
   });
 }
 
@@ -127,7 +152,7 @@ export function mergeRuns(server: readonly ProgramRun[], local: readonly Program
 }
 
 /** Keep only runs of slots the programs still have: what the server sends the SPA, bounded by the current slot count. */
-export function currentRuns(programs: readonly ProgramEntry[], runs: readonly ProgramRun[]): ProgramRun[] {
+export function currentRuns(programs: readonly ProgramRef[], runs: readonly ProgramRun[]): ProgramRun[] {
   const slots = new Map(programs.map((p) => [p.id, new Set(p.doc.slots.map((s) => s.id))]));
   return runs.filter((r) => slots.get(r.programId)?.has(r.slotId) ?? false);
 }
@@ -139,6 +164,20 @@ export function slotsUsing(doc: ProgramDoc, workoutId: string): Slot[] {
 
 /** Slot display: its label, else its 1-based position ("slot 3"). */
 export const slotLabel = (doc: ProgramDoc, slot: Slot): string => slot.label ?? `slot ${doc.slots.indexOf(slot) + 1}`;
+
+/** A program that has a slot pointing at a given workout, and which slots (`label`: slotLabel). */
+export type ProgramUse = { id: string; name: string; slots: { id: string; label: string }[] };
+
+/** The programs with a slot pointing at `workoutId`, in the order given. */
+export function programsUsing(programs: readonly ProgramRef[], workoutId: string): ProgramUse[] {
+  return programs.flatMap((p) => {
+    const slots = slotsUsing(p.doc, workoutId);
+    return slots.length === 0 ? [] : [{ id: p.id, name: p.doc.name, slots: slots.map((s) => ({ id: s.id, label: slotLabel(p.doc, s) })) }];
+  });
+}
+
+/** "Upper (A, slot 3); Legs (B)": how the app and MCP name the uses of a workout. */
+export const usesText = (uses: readonly ProgramUse[]): string => uses.map((p) => `${p.name} (${p.slots.map((s) => s.label).join(", ")})`).join("; ");
 
 /** The parts of a workout row (worker WorkoutView, or its wire form) that decide whether its slot can be played. */
 export type WorkoutState = { archivedAt: string | null; published: { revisionId: number; doc: { name: string } } | null; draft: { doc: { name: string } } | null };

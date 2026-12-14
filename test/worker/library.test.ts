@@ -2,12 +2,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { ExerciseInput } from "../../shared/exercise";
 import { type ExerciseFilter, findExercises } from "../../shared/fillers";
 import type { SessionInput } from "../../shared/session";
+import { normalizeInstant } from "../../shared/time";
 import { UPPER_A } from "../../shared/workout/examples";
 import { archiveExercise, createExercise, getExercise, loadLibrary, replaceExercise, unarchiveExercise } from "../../worker/exercises";
 import { listSessions, recordSession } from "../../worker/sessions";
 import { workoutStore } from "../../worker/workouts";
 import { LIB } from "../shared/fixtures";
-import { type Local, resetDb, seedLibrary, startLocal } from "./miniflare";
+import { type Local, migrationStatements, resetDb, seedLibrary, startLocal } from "./miniflare";
 
 let local: Local;
 let db: D1Database;
@@ -124,6 +125,18 @@ describe("sessions", () => {
     const ref = await publishedUpperA();
     expect(await recordSession(db, "bob", session({ workoutId: "other", revisionId: ref.revisionId }), NOW)).toEqual({ error: "revision_mismatch" });
     expect(await listSessions(db, { limit: 10 })).toEqual([]);
+  });
+
+  it("migration 0003 normalizes finished_at exactly like normalizeInstant (truncating sub-ms)", async () => {
+    const ref = await publishedUpperA();
+    const odd = ["2026-12-12T18:40:00.1239Z", "2026-12-12T18:40:59.9999Z", "2026-12-12T18:40:00Z", "2026-12-12T19:40:00.5+01:00", "2026-12-12T18:40:00.123Z"];
+    // recordSession stores what it is given; the REST schema is what normalizes, so these land as written.
+    for (const finishedAt of odd) await recordSession(db, "bob", session(ref, { finishedAt }), NOW);
+    const update = migrationStatements().find((s) => s.startsWith("UPDATE sessions SET finished_at"))!;
+    await db.prepare(update).run();
+    const stored = (await db.prepare("SELECT finished_at FROM sessions ORDER BY rowid").all<{ finished_at: string }>()).results.map((r) => r.finished_at);
+    expect(stored).toEqual(odd.map(normalizeInstant));
+    expect(stored.slice(0, 2)).toEqual(["2026-12-12T18:40:00.123Z", "2026-12-12T18:40:59.999Z"]);
   });
 
   it("lists newest first, filtered by person, workout and since", async () => {

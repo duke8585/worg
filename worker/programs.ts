@@ -12,9 +12,9 @@
  */
 import { buildProgramDoc, applyProgramOps, type ProgramOp, type ProgramOpError } from "../shared/program/ops";
 import { type ProgramDoc, type ProgramDocInput, readProgramDoc, type SlotId } from "../shared/program/doc";
-import { type Availability, availabilityOf, slotLabel, slotsUsing } from "../shared/program/progress";
+import { type Availability, availabilityOf, byProgramName, type ProgramUse, programsUsing } from "../shared/program/progress";
 import { parseStored } from "../shared/storedDoc";
-import { insertWithFreeSlug, slugify } from "./exercises";
+import { insertWithFreeSlug, slugify } from "./slug";
 import type { Actor, WorkoutStore, WorkoutView } from "./workouts";
 
 export type ProgramView = {
@@ -34,9 +34,6 @@ export type ProgramWrite =
   | { ok: false; reason: "conflict"; current: ProgramView }
   | { ok: false; reason: "not_found" }
   | { ok: false; reason: "invalid_op"; error: ProgramOpError };
-
-/** A program that has a slot pointing at a given workout, and which slots (`label`: progress.ts slotLabel). */
-export type ProgramUse = { id: string; name: string; slots: { id: SlotId; label: string }[] };
 
 export type ProgramStore = {
   get(id: string): Promise<ProgramView | null>;
@@ -85,13 +82,14 @@ export const slotAllocated = (program: string, slot: string): string =>
 
 /**
  * Runnable or why not (progress.ts availabilityOf) for every workout in `views` and every workout a slot of `programs`
- * points at. Slot workouts `views` does not hold (archived ones: the live lists leave them out) are read by id. The one
- * worker source of availability: the snapshot and MCP both call it.
+ * points at. Slot workouts `views` does not hold (archived ones: the live lists leave them out) are read in ONE query
+ * however many slots there are: a Worker has a per-invocation query budget. The one worker source of availability: the
+ * snapshot and MCP both call it.
  */
 export async function slotAvailability(store: WorkoutStore, programs: readonly { doc: ProgramDoc }[], views: readonly WorkoutView[] = []): Promise<Map<string, Availability>> {
   const byId = new Map(views.map((v) => [v.id, v]));
   const missing = [...new Set(programs.flatMap((p) => p.doc.slots.map((s) => s.workout)))].filter((id) => !byId.has(id));
-  for (const v of await Promise.all(missing.map((id) => store.get(id)))) if (v) byId.set(v.id, v);
+  for (const v of await store.getMany(missing)) byId.set(v.id, v);
   return new Map([...byId].map(([id, v]) => [id, availabilityOf(v)]));
 }
 
@@ -104,7 +102,7 @@ export function programStore(db: D1Database, actor: Actor, knownWorkouts: () => 
   };
   const list = async (filter: { includeArchived?: boolean } = {}): Promise<ProgramView[]> => {
     const { results } = await db.prepare(`SELECT * FROM programs ${filter.includeArchived ? "" : "WHERE archived_at IS NULL"}`).all<Row>();
-    return results.map(toView).sort((a, b) => a.doc.name.localeCompare(b.doc.name) || a.id.localeCompare(b.id));
+    return results.map(toView).sort(byProgramName);
   };
 
   /** One guarded UPDATE answering with the row it wrote; on a lost race, a conflict carrying the current row. */
@@ -132,24 +130,21 @@ export function programStore(db: D1Database, actor: Actor, knownWorkouts: () => 
     list,
 
     async usedBy(workoutId) {
-      return (await list()).flatMap((p) => {
-        const slots = slotsUsing(p.doc, workoutId);
-        return slots.length === 0 ? [] : [{ id: p.id, name: p.doc.name, slots: slots.map((s) => ({ id: s.id, label: slotLabel(p.doc, s) })) }];
-      });
+      return programsUsing(await list(), workoutId);
     },
 
     async create(input) {
       const res = buildProgramDoc(input, await knownWorkouts());
       if (!res.ok) return { ok: false, reason: "invalid_op", error: res.error };
-      let inserted: Row | null = null;
-      await insertWithFreeSlug(db, "programs", slugify(res.doc.name) || "program", async (id) => {
-        const at = now();
-        inserted = await db
+      const { result } = await insertWithFreeSlug(db, "programs", slugify(res.doc.name) || "program", async (id) => {
+        const r = await db
           .prepare("INSERT INTO programs (id, doc, version, created_by, created_at, updated_by, updated_at) VALUES (?1, ?2, 1, ?3, ?4, ?3, ?4) RETURNING *")
-          .bind(id, JSON.stringify(res.doc), actor.user, at)
+          .bind(id, JSON.stringify(res.doc), actor.user, now())
           .first<Row>();
+        if (!r) throw new Error("INSERT ... RETURNING gave no row");
+        return r;
       });
-      return { ok: true, view: toView(inserted!), created: res.created };
+      return { ok: true, view: toView(result), created: res.created };
     },
 
     async edit(id, expectedVersion, ops) {

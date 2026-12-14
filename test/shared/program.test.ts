@@ -10,7 +10,11 @@ import {
   nextUp,
   lastRunAt,
   type ProgramRun,
+  programsUsing,
+  skipReason,
+  startOf,
   tagFor,
+  usesText,
   whatsNext,
   type Workouts,
 } from "../../shared/program/progress";
@@ -290,6 +294,34 @@ describe("whatsNext, tagFor, merging runs", () => {
       ["upper", "2026-12-05T08:00:00.000Z"],
       ["mob", null],
     ]);
+  });
+
+  it("finished and empty programs sort after the ones with something to run", () => {
+    const plan = { id: "plan", doc: { ...build(["upper-a"], "once"), name: "A plan" } };
+    const none = { id: "none", doc: { ...build([]), name: "Aaa empty" } };
+    const runs = [run("s1", "2026-11-01T08:00:00.000Z", { programId: "plan" }), run("s1", "2026-12-05T08:00:00.000Z")];
+    expect(whatsNext([plan, none, upper, mob], runs, WORKOUTS).map((e) => [e.program.id, e.next.state])).toEqual([
+      ["upper", "next"],
+      ["mob", "next"],
+      ["plan", "finished"],
+      ["none", "empty"],
+    ]);
+  });
+
+  it("startOf, skipReason, programsUsing: one rule each for Start, a skipped slot and a workout's uses", () => {
+    const plan = build(["upper-a", "upper-b"], "once");
+    expect(startOf(nextUp("upper", plan, [], WORKOUTS))).toMatchObject({ again: false, launch: { slot: { id: "s1" } } });
+    const done = [run("s1", "2026-12-01T08:00:00.000Z"), run("s2", "2026-12-02T08:00:00.000Z")];
+    expect(startOf(nextUp("upper", plan, done, WORKOUTS))).toMatchObject({ again: true, launch: { slot: { id: "s1" } } });
+    expect(startOf(nextUp("upper", build([]), [], WORKOUTS))).toBeNull();
+    const gone = without(WORKOUTS, "legs", { runnable: false, name: "Legs", reason: "archived" });
+    expect([skipReason(gone, "legs"), skipReason(gone, "upper-a"), skipReason(gone, "nope")]).toEqual(["archived", null, "missing"]);
+    const uses = programsUsing([upper, legs, mob], "upper-a");
+    expect(uses).toEqual([
+      { id: "upper", name: "Upper", slots: [{ id: "s1", label: "slot 1" }] },
+      { id: "legs", name: "Legs", slots: [{ id: "s2", label: "slot 2" }] },
+    ]);
+    expect(usesText(uses)).toBe("Upper (slot 1); Legs (slot 2)");
   });
 
   it("tagFor never guesses: no tag when two programs have the workout next, or none", () => {

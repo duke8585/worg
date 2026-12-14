@@ -19,7 +19,8 @@
 import { type ExerciseId, ExerciseIdSchema, type ExerciseInput, ExerciseInputSchema, type Library } from "../shared/exercise";
 import type { WorkoutDocInput } from "../shared/workout/doc";
 import type { ProgramDocInput } from "../shared/program/doc";
-import { insertExercisesKeepingIds, loadLibrary, slugify } from "./exercises";
+import { insertExercisesKeepingIds, loadLibrary } from "./exercises";
+import { slugify } from "./slug";
 import { knownWorkoutIds, programStore } from "./programs";
 import { EB_EXERCISES, EB_PRESETS, type EbExercise, type EbPreset } from "./seedData";
 import { workoutStore } from "./workouts";

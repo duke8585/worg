@@ -24,6 +24,9 @@ const meta = {
   notes: z.string().max(4000).describe(NOTES_MARKDOWN).optional(),
 };
 
+/** Workout ids are plain slugs (worker/slug.ts): program slots, sessions and MCP tools take them. */
+export const WorkoutIdSchema = z.string().min(1).max(80);
+
 export const WorkoutDocSchema = z
   .object({
     schemaVersion: z.literal(CURRENT_SCHEMA_VERSION),

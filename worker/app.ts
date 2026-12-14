@@ -119,20 +119,29 @@ app.get("/me", (c) => c.json({ user: c.get("user") }));
  * Everything the SPA caches for offline use: the library (archived included, workouts may reference them), every live
  * workout, every live program, the login's newest run per current program slot (`myRuns`), and `availability`: runnable
  * or why not for every live workout and every workout a slot points at (worker/programs.ts slotAvailability).
+ * `myRuns` and `availability` cover archived programs too, so restoring one shows the right next slot at once.
  */
 app.get("/snapshot", async (c) => {
   const store = c.get("store");
   const user = c.get("user");
-  const [lib, published, drafts, programs, runs] = await Promise.all([
+  const [lib, published, drafts, everyProgram, runs] = await Promise.all([
     c.get("library")(),
     store.list({ layer: "published" }),
     store.list({ layer: "draft" }),
-    c.get("programs").list(),
+    c.get("programs").list({ includeArchived: true }),
     latestRuns(c.env.DB, user),
   ]);
   const workouts = new Map([...published, ...drafts].map((w) => [w.id, w]));
-  const availability = await slotAvailability(store, programs, [...workouts.values()]);
-  return c.json({ user, exercises: [...lib.values()], workouts: [...workouts.values()], programs, myRuns: currentRuns(programs, runs), availability: Object.fromEntries(availability) });
+  const availability = await slotAvailability(store, everyProgram, [...workouts.values()]);
+  const programs = everyProgram.filter((p) => p.archivedAt === null);
+  return c.json({
+    user,
+    exercises: [...lib.values()],
+    workouts: [...workouts.values()],
+    programs,
+    myRuns: currentRuns(everyProgram, runs),
+    availability: Object.fromEntries(availability),
+  });
 });
 
 // ---------- exercises ----------

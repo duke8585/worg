@@ -25,6 +25,16 @@ ALTER TABLE sessions ADD COLUMN program_slot_id TEXT CHECK ((program_id IS NULL)
 -- Serves latestRuns (newest run per program and slot for one person).
 CREATE INDEX sessions_program ON sessions(person, program_id, program_slot_id, finished_at) WHERE program_id IS NOT NULL;
 
--- One ISO precision for finished_at (ms, as toISOString writes it and the session schema now normalizes to), so text
--- comparison orders instants correctly. Rows the SPA wrote are already in this form; this only touches odd ones.
-UPDATE sessions SET finished_at = strftime('%Y-%m-%dT%H:%M:%fZ', finished_at) WHERE finished_at <> strftime('%Y-%m-%dT%H:%M:%fZ', finished_at);
+-- One ISO precision for finished_at (ms, as toISOString writes it), so text comparison orders instants correctly. The
+-- same rule as shared/time.ts normalizeInstant: UTC, sub-ms digits TRUNCATED (.1239 -> .123). strftime alone would
+-- round them (and carry .9999 into the next second), so the fraction is cut from the text and only the rest goes
+-- through strftime (which applies a +hh:mm offset). Rows the SPA wrote are already in this form and are not touched.
+UPDATE sessions SET finished_at = (
+  SELECT strftime('%Y-%m-%dT%H:%M:%S', base) || '.' || substr(digits || '000', 1, 3) || 'Z'
+  FROM (
+    SELECT CASE WHEN dot = 0 THEN t ELSE substr(t, 1, dot - 1) || ltrim(frac, '0123456789') END AS base,
+           CASE WHEN dot = 0 THEN '' ELSE substr(frac, 1, length(frac) - length(ltrim(frac, '0123456789'))) END AS digits
+    FROM (SELECT finished_at AS t, instr(finished_at, '.') AS dot, substr(finished_at, instr(finished_at, '.') + 1) AS frac)
+  )
+)
+WHERE length(finished_at) <> 24 OR substr(finished_at, 20, 1) <> '.' OR substr(finished_at, 24, 1) <> 'Z';

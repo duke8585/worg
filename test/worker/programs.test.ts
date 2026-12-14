@@ -124,6 +124,26 @@ describe("programStore", () => {
     expect(await programs.edit("upper", mine.version, [{ op: "setMeta", rhythm: "Mon" }])).toMatchObject({ ok: false, reason: "conflict", current: { version: 3, doc: { name: "Bob" } } });
   });
 
+  it("slotAvailability reads the slot workouts in one query, however many slots", async () => {
+    const p = okView(await programs.create({ name: "Many", slots: Array.from({ length: 60 }, (_, n) => ["upper-a", "upper-b", "legs"][n % 3]!) }));
+    let queries = 0;
+    const counting = new Proxy(db, {
+      get(t, k) {
+        if (k === "prepare") {
+          return (q: string) => {
+            queries++;
+            return t.prepare(q);
+          };
+        }
+        const v = Reflect.get(t, k, t);
+        return typeof v === "function" ? v.bind(t) : v;
+      },
+    });
+    const avail = await slotAvailability(workoutStore(counting, { user: "alice", via: "app" }, async () => LIB), [p, p]);
+    expect([...avail.keys()].sort()).toEqual(["legs", "upper-a", "upper-b"]);
+    expect(queries).toBe(1);
+  });
+
   it("slotAllocated matches the slot ids a built doc has allocated", async () => {
     const built = buildProgramDoc({ name: "Pin", slots: ["upper-a", "upper-b"] }, new Set(["upper-a", "upper-b"]));
     if (!built.ok) throw new Error("build failed");

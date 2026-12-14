@@ -28,7 +28,7 @@ import { type IndexLayer, type IndexRow, indexRows } from "../shared/workout/der
 import { applyOps, buildDoc, type EditOp, type OpError } from "../shared/workout/ops";
 import { parseStored } from "../shared/storedDoc";
 import { readDoc } from "../shared/workout/upcast";
-import { insertWithFreeSlug, slugify } from "./exercises";
+import { insertWithFreeSlug, slugify } from "./slug";
 
 export type Actor = { user: string; via: "app" | "mcp" | "seed" };
 
@@ -62,6 +62,8 @@ export type WorkoutFilter = {
 
 export type WorkoutStore = {
   get(id: string): Promise<WorkoutView | null>;
+  /** Several by id in ONE query (archived included); unknown ids are left out. For per-slot lookups (D1 query budget). */
+  getMany(ids: readonly string[]): Promise<WorkoutView[]>;
   /**
    * Run list (published, not archived) or drafts list. Filters use the derived index:
    * `exercise` -> workouts using it, `kind`/`variant` -> "with a drop set".
@@ -198,6 +200,12 @@ export function workoutStore(db: D1Database, actor: Actor, loadLibrary: () => Pr
   return {
     get,
 
+    async getMany(ids) {
+      if (ids.length === 0) return [];
+      const { results } = await db.prepare(`${SELECT_VIEW} WHERE w.id IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify([...new Set(ids)])).all<Row>();
+      return results.map(toView);
+    },
+
     async list(filter) {
       const where = [filter.layer === "published" ? "w.published_doc IS NOT NULL" : "w.draft_doc IS NOT NULL"];
       if (!filter.includeArchived) where.push("w.archived_at IS NULL");
@@ -228,7 +236,7 @@ export function workoutStore(db: D1Database, actor: Actor, loadLibrary: () => Pr
     async create(input) {
       const res = buildDoc(input, await loadLibrary());
       if (!res.ok) return { ok: false, reason: "invalid_op", error: res.error };
-      const id = await insertWithFreeSlug(db, "workouts", slugify(res.doc.name) || "workout", (id) => {
+      const { id } = await insertWithFreeSlug(db, "workouts", slugify(res.doc.name) || "workout", (id) => {
         const token = crypto.randomUUID();
         return db.batch([
           db

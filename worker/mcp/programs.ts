@@ -6,10 +6,12 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { ProgramDocInputSchema, ProgramIdSchema, RHYTHM_DESCRIPTION } from "../../shared/program/doc";
 import { ProgramOpSchema, programToMarkdown } from "../../shared/program/ops";
-import { currentRuns, type Launch, type NextUp, nextUp, type ProgramRun, slotLabel, whatsNext, type Workouts } from "../../shared/program/progress";
+import { currentRuns, type Launch, type NextUp, nextUp, type ProgramRun, skipReason, slotLabel, whatsNext, type Workouts } from "../../shared/program/progress";
 import { type ProgramView, type ProgramWrite, slotAvailability } from "../programs";
 import { latestRuns } from "../sessions";
 import { fail, type McpContext, ok, READ, type ToolResult, WRITE } from "./tool";
+
+const noProgram = (id: string): string => `No program "${id}". Use list_programs to find ids.`;
 
 function describeNext(doc: ProgramView["doc"], next: NextUp): Record<string, unknown> {
   const last = (r: ProgramRun | null) => r && { slot: r.slotId, finished_at: r.finishedAt };
@@ -44,8 +46,8 @@ function describeProgram(v: ProgramView, next: NextUp, workouts: Workouts, perso
     updated_by: v.updatedBy,
     updated_at: v.updatedAt,
     slots: v.doc.slots.map((s) => {
-      const a = workouts.get(s.workout);
-      return { id: s.id, label: s.label ?? null, workout: s.workout, workout_name: name(s.workout), ...(a?.runnable ? {} : { unrunnable: a ? a.reason : "missing" }) };
+      const why = skipReason(workouts, s.workout);
+      return { id: s.id, label: s.label ?? null, workout: s.workout, workout_name: name(s.workout), ...(why ? { unrunnable: why } : {}) };
     }),
     next: { person, ...describeNext(v.doc, next) },
     markdown: programToMarkdown(v.doc, name),
@@ -90,7 +92,7 @@ export function registerProgramTools(server: McpServer, { db, user, store, progr
           { current: await describeOne(r.current, user) },
         );
       case "not_found":
-        return fail(`No program "${id}". Use list_programs to find ids.`);
+        return fail(noProgram(id));
       case "invalid_op":
         return fail(`Not saved: ${what(r.error.opIndex)} failed: ${r.error.message}. Nothing was applied; fix it and send the whole batch again.`, { op_index: r.error.opIndex });
     }
@@ -129,7 +131,7 @@ export function registerProgramTools(server: McpServer, { db, user, store, progr
     },
     async ({ id, person }) => {
       const view = await programs.get(id);
-      if (!view) return fail(`No program "${id}". Use list_programs to find ids.`);
+      if (!view) return fail(noProgram(id));
       return ok(await describeOne(view, person ?? user));
     },
   );
