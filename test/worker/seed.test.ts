@@ -50,7 +50,7 @@ describe("EB preset mapping (pure)", () => {
     const built = buildDoc(input, ebLib);
     if (!built.ok) throw new Error(JSON.stringify(built.error));
     expect(built.doc.blocks).toHaveLength(1);
-    const program = compileProgram(built.doc, ebLib);
+    const program = compileProgram(built.doc, ebLib, 0);
     const work = program.segments.filter((s) => s.role === "work");
     expect(work).toHaveLength(preset.exerciseIds.length);
     for (const s of work) {
