@@ -54,10 +54,16 @@ function countedFor(data: Snapshot, workoutId: string, from: ProgramTag | null):
 }
 
 export function RunPage({ id, data, from }: { id: string; data: Snapshot; from: ProgramTag | null }) {
-  // Frozen at mount: a snapshot refresh mid-run (the reload below, a publish elsewhere, an archive) must not change the
-  // doc being played, the revision Done records, or unmount the runner. The timeline compiles from these once.
-  const [frozen] = useState(() => ({ workout: data.workouts.find((w) => w.id === id), library: data.library }));
-  const { workout, library } = frozen;
+  // Frozen once the workout is known (at mount, or after the reload below if only that brings it): a later refresh (a
+  // publish elsewhere, an archive) must not change the doc being played, the revision Done records, or unmount the
+  // runner. The timeline compiles from these once.
+  const frozen = useRef<{ workout: PublishedWorkout; library: Snapshot["library"] } | null>(null);
+  if (!frozen.current) {
+    const w = data.workouts.find((x) => x.id === id);
+    if (w) frozen.current = { workout: w, library: data.library };
+  }
+  const workout = frozen.current?.workout;
+  const library = frozen.current?.library ?? data.library;
   // Decided once when the run opens: finishing it must not move what it counts toward. An unknown program slot reloads
   // the snapshot once and resolves again; still unknown, the run is recorded untagged.
   const [resolved, setResolved] = useState(() => countedFor(data, id, from));
