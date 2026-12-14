@@ -8,6 +8,8 @@ shared/                         domain logic, imported by Worker and SPA; no I/O
   target.ts *                   Target {reps}|{seconds} (+kg), per-side rule for leftRight
   ladder.ts                     pyramid/drop chain from {top, step}: the one function the sets kind and builder share
   glossary.ts                   every term explanation (builder info popovers, sets kind docs)
+  storedDoc.ts                  generic upcast step chain, StoredDocError/NewerDocError, parseStored
+  time.ts                       normalizeInstant: the one ISO instant normalizer (finishedAt, since)
   session.ts *                  SessionInput (client-minted uuid, optional program tag), Session
   fillers.ts *                  searchExercises, randomPick (EB routine.ts port), fillOp -> addItems op
   kinds/                        one file per block kind; nothing outside imports these except registry
@@ -26,7 +28,7 @@ shared/                         domain logic, imported by Worker and SPA; no I/O
     examples.ts *               Upper A in authoring form (fixture + seed shape)
     demos.ts                    help page examples (one per kind and sets variant) + their in-memory library
   program/
-    doc.ts                      ProgramDoc (slots with never-reused ids) + ProgramDocInput; readProgramDoc via the shared upcast
+    doc.ts                      ProgramDoc (slots with never-reused ids) + ProgramDocInput + ProgramTag; readProgramDoc via storedDoc
     ops.ts                      ProgramOp union, applyProgramOps (pure, all-or-nothing), buildProgramDoc, programToMarkdown
     progress.ts                 nextUp / whatsNext / tagFor: where a person stands, derived from their tagged runs
   runner/
@@ -38,10 +40,13 @@ worker/
   auth.ts, oauth.ts, session.ts copied from fridge-door (LOGINS allowlist, Google/GitHub, KV state)
   app.ts                        REST: GET snapshot, POST /workouts, POST /workouts/:id/ops|publish|discard, /programs, POST /sessions
   workouts.ts *                 workoutStore: the only writer of workouts/revisions/index; OCC batches
-  programs.ts                   programStore: the only writer of programs; version-guarded single-statement writes
+  programs.ts                   programStore: the only writer of programs; version-guarded single-statement writes (RETURNING);
+                                slotAvailability, slotAllocated
   exercises.ts                  exercise CRUD with updated_at concurrency, archive
   sessions.ts *                 recordSession (insert-once, program tag), listSessions, latestRuns
   mcp.ts *                      tool registrations; descriptions embed kindsReference()
+  mcp/tool.ts                   McpContext, ok/fail, annotations shared by the tool modules
+  mcp/programs.ts               registerProgramTools: the six program tools
   seed.ts                       EB seedExercises (tags -> equipment) + presets -> buildDoc -> publish (source 'seed'); A/B pairs -> programs
 
 migrations/
@@ -56,6 +61,8 @@ src/                            SPA (React + idb, like fridge-door)
   builder/useProgramEdit.ts     the same for programs, smaller: local applyProgramOps, ordered batches, conflict reload
   pages/ProgramsPage.tsx        my next slot per program, most due first, Start
   pages/ProgramPage.tsx         next for me + the program editor
+  components/SaveStatus.tsx     SavePill + NoticeBanner, shared by both editors
+  components/program.tsx        runHref, SkippedNote
   builder/kindEditors.tsx *     per-kind field editors, mapped type over BlockKind (compile error if missing)
   builder/BlockCard.tsx         generic block chrome: drag, add/remove items, filler buttons
   runner/RunPage.tsx            renders player.view(); turns cues and taps into signals
