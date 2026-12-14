@@ -1,3 +1,4 @@
+import { DEFAULT_READY_SECONDS } from "../../shared/runner/compile";
 import { signal } from "./signal";
 import { read, write } from "./storage";
 
@@ -7,7 +8,7 @@ export type ReadySeconds = (typeof readyChoices)[number];
 
 const readyKey = "worg-ready-seconds";
 const saved = read(readyKey);
-export const readySeconds = signal<ReadySeconds>(readyChoices.find((s) => String(s) === saved) ?? 15);
+export const readySeconds = signal<ReadySeconds>(readyChoices.find((s) => String(s) === saved) ?? DEFAULT_READY_SECONDS);
 
 export function setReadySeconds(s: ReadySeconds): void {
   write(readyKey, String(s));

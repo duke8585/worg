@@ -6,7 +6,7 @@ import { appearance, modes, schemes, setMode, setScheme } from "../lib/theme";
 const modeLabel = { system: "System", light: "Light", dark: "Dark" } as const;
 const schemeLabel = { teal: "Teal", slate: "Slate", sunset: "Sunset", violet: "Violet" } as const;
 
-/** Header settings popover. Today: light/dark and the color scheme; later settings get their own section. Each swatch carries its own scheme's tokens via data attributes. */
+/** Header settings popover. Light/dark, the color scheme, and the get-ready length. Each swatch carries its own scheme's tokens via data attributes. */
 export function SettingsMenu() {
   const { mode, scheme, resolved } = useSignal(appearance);
   const ready = useSignal(readySeconds);

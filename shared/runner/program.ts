@@ -72,7 +72,7 @@ export type Segment = Timing & {
 
 /** A whole published workout as the runner plays it. Blocks keep their boundary for the overview and "skip block". */
 export type Program = {
-  blocks: { blockId: BlockId; title: string; firstSegment: number; segmentCount: number }[];
+  blocks: { blockId: BlockId; title: string; /** The block's own first heading, skipping its get-ready countdown. */ heading: string; firstSegment: number; segmentCount: number }[];
   segments: Segment[];
 };
 

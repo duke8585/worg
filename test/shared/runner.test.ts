@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type PlayerEvent, type PlayerState, start, step, view } from "../../shared/runner/player";
-import { compileProgram } from "../../shared/runner/compile";
+import { compileProgram, DEFAULT_READY_SECONDS } from "../../shared/runner/compile";
 import { countdownCues, type Program, type Segment } from "../../shared/runner/program";
 import { emptyDoc, type WorkoutDoc } from "../../shared/workout/doc";
 import { applyOps, buildDoc, type EditOp } from "../../shared/workout/ops";
@@ -177,7 +177,7 @@ describe("compile per kind", () => {
   it("an empty block compiles to nothing and is skipped in the program", () => {
     const doc = one({ kind: "timed" }, { op: "addBlock", block: { kind: "amrap", items: ["push-up"] } });
     const prog = compileProgram(doc, LIB, 0);
-    expect(prog.blocks).toEqual([{ blockId: "b2", title: "AMRAP", firstSegment: 0, segmentCount: 1 }]);
+    expect(prog.blocks).toEqual([{ blockId: "b2", title: "AMRAP", heading: "12 min AMRAP", firstSegment: 0, segmentCount: 1 }]);
   });
 });
 
@@ -185,7 +185,7 @@ describe("Upper A", () => {
   it("builds, validates and compiles to the documented segment counts", () => {
     const r = buildDoc(UPPER_A, LIB);
     if (!r.ok) throw new Error(r.error.message);
-    const prog = compileProgram(r.doc, LIB);
+    const prog = compileProgram(r.doc, LIB, DEFAULT_READY_SECONDS);
     expect(prog.blocks.map((b) => [b.blockId, b.title, b.firstSegment, b.segmentCount])).toEqual([
       ["b1", "warmup", 0, 6],
       ["b2", "strength", 6, 12],
@@ -207,7 +207,7 @@ describe("block start", () => {
   const timeline = (prog: Program) => prog.segments.map((s) => `${s.role}:${s.clock.type === "countdown" ? s.clock.seconds : "-"}`);
 
   it("every block, the first included, opens with a 15s get-ready countdown by default", () => {
-    const prog = compileProgram(one(stance, { op: "addBlock", block: stance }), LIB);
+    const prog = compileProgram(one(stance, { op: "addBlock", block: stance }), LIB, DEFAULT_READY_SECONDS);
     expect(timeline(prog)).toEqual([
       ...["ready:15", "work:40", "rest:30", "work:40", "rest:30", "work:40"],
       ...["ready:15", "work:40", "rest:30", "work:40", "rest:30", "work:40"],
@@ -226,7 +226,7 @@ describe("block start", () => {
     expect(view(prog, start(prog, T0), T0 + 1_000)).toMatchObject({ current: { role: "ready" }, seconds: 4 });
   });
   it("the first ready runs into block one, and 'Start now' skips it; the next block opens the same way", () => {
-    const prog = compileProgram(one(stance, { op: "addBlock", block: stance }), LIB);
+    const prog = compileProgram(one(stance, { op: "addBlock", block: stance }), LIB, DEFAULT_READY_SECONDS);
     const blockOneStarts = T0 + 15_000;
     let { s } = run(prog, start(prog, T0), { type: "tick", now: blockOneStarts + 2_000 });
     expect(view(prog, s, blockOneStarts + 2_000)).toMatchObject({ current: { role: "work" }, blockIndex: 0, seconds: 38 });
@@ -251,6 +251,7 @@ describe("block start", () => {
         add(timed("side-plank", 3, 30, 60)),
       ),
       LIB,
+      DEFAULT_READY_SECONDS,
     );
     expect(prog.blocks.map((b) => prog.segments[b.firstSegment]!.role)).toEqual(["ready", "ready", "ready", "ready", "ready", "ready"]);
     const blockOneDone = T0 + 15_000;
@@ -264,7 +265,7 @@ describe("block start", () => {
 
 const cd = (seconds: number, extra: Partial<Segment> = {}): Segment =>
   ({ blockId: bid("b1"), role: "work", heading: "", lines: [], clock: { type: "countdown", seconds }, start: "auto", end: "clock", cues: countdownCues(seconds, false), ...extra }) as Segment;
-const program = (...segments: Segment[]): Program => ({ blocks: [{ blockId: bid("b1"), title: "b", firstSegment: 0, segmentCount: segments.length }], segments });
+const program = (...segments: Segment[]): Program => ({ blocks: [{ blockId: bid("b1"), title: "b", heading: "", firstSegment: 0, segmentCount: segments.length }], segments });
 const T0 = 1_000_000;
 const run = (p: Program, s: PlayerState, ...events: PlayerEvent[]) => {
   const cues = [];
@@ -356,8 +357,8 @@ describe("player", () => {
     const segments = [cd(10), cd(10), cd(10, { blockId: bid("b2") }), cd(10, { blockId: bid("b2") })];
     const p: Program = {
       blocks: [
-        { blockId: bid("b1"), title: "a", firstSegment: 0, segmentCount: 2 },
-        { blockId: bid("b2"), title: "b", firstSegment: 2, segmentCount: 2 },
+        { blockId: bid("b1"), title: "a", heading: "", firstSegment: 0, segmentCount: 2 },
+        { blockId: bid("b2"), title: "b", heading: "", firstSegment: 2, segmentCount: 2 },
       ],
       segments,
     };
@@ -377,7 +378,7 @@ describe("player", () => {
   it("plays every kind of Upper A to the end with taps and ticks", () => {
     const r = buildDoc(UPPER_A, LIB);
     if (!r.ok) throw new Error(r.error.message);
-    const p = compileProgram(r.doc, LIB);
+    const p = compileProgram(r.doc, LIB, DEFAULT_READY_SECONDS);
     let s = start(p, T0);
     let now = T0;
     for (let n = 0; n < 500 && !s.finished; n++) {

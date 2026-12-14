@@ -1,7 +1,7 @@
 /** U3 seed: every EB exercise imports, every EB preset builds, publishes and compiles; reseeding changes nothing. */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type ExerciseId, libraryOf } from "../../shared/exercise";
-import { compileProgram } from "../../shared/runner/compile";
+import { compileProgram, DEFAULT_READY_SECONDS } from "../../shared/runner/compile";
 import { buildDoc } from "../../shared/workout/ops";
 import { loadLibrary } from "../../worker/exercises";
 import worker from "../../worker/index";
@@ -82,7 +82,7 @@ describe("seed against D1", () => {
     expect(published.map((w) => w.id).sort()).toEqual(EB_PRESETS.map((p) => p.id).sort());
     for (const w of published) {
       expect(w.draft).toBeNull();
-      expect(compileProgram(w.published!.doc, lib).segments.length).toBeGreaterThan(0);
+      expect(compileProgram(w.published!.doc, lib, DEFAULT_READY_SECONDS).segments.length).toBeGreaterThan(0);
     }
     const { results } = await local.db.prepare("SELECT DISTINCT source FROM workout_revisions").all<{ source: string }>();
     expect(results).toEqual([{ source: "seed" }]);

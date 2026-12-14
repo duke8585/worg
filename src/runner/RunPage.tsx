@@ -6,10 +6,10 @@
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { exerciseLabel, type Library } from "../../shared/exercise";
 import { compileProgram } from "../../shared/runner/compile";
-import { readySeconds } from "../lib/runPrefs";
 import { type PlayerEvent, type PlayerState, start, step, view } from "../../shared/runner/player";
 import type { Line, Program, Segment } from "../../shared/runner/program";
 import { formatTarget } from "../../shared/target";
+import { readySeconds } from "../lib/runPrefs";
 import { ChainBars } from "../components/ChainBars";
 import { Cue, ShortsLink } from "../components/ExerciseHint";
 import { api } from "../lib/api";
@@ -362,11 +362,10 @@ function Overview({ source, program, onStart }: { source: RunSource; program: Pr
       <h1>{doc.name}</h1>
       <ol className="blocks compact">
         {program.blocks.map((b) => {
-          const first = program.segments.slice(b.firstSegment, b.firstSegment + b.segmentCount).find((s) => s.role !== "ready")!;
           const ids = [...new Set(program.segments.slice(b.firstSegment, b.firstSegment + b.segmentCount).flatMap((s) => s.lines.map((l) => l.exercise)))];
           return (
             <li key={b.blockId} className="block">
-              <strong>{b.title}</strong> <span className="small muted">{first.heading}</span>
+              <strong>{b.title}</strong> <span className="small muted">{b.heading}</span>
               <ul className="ex-list">
                 {ids.map((id) => (
                   <li key={id}>
