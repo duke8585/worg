@@ -9,8 +9,8 @@ export type Notice =
   | { kind: "conflict"; by: string }
   /** The server refused a batch (422) or an op did not apply locally. `lost`: changes dropped. */
   | { kind: "rejected"; message: string; lost: number }
-  /** Network or server error: the changes were undone. */
-  | { kind: "failed"; message: string; lost: number };
+  /** Network or server error: the changes were undone. `newer`: a doc from a newer build; Reload is the fix. */
+  | { kind: "failed"; message: string; lost: number; newer?: boolean };
 
 /** Saving while anything is unconfirmed; else what the notice says (a rejected op leaves the rest saved). */
 export function statusOf(busy: boolean, notice: Notice | null): SaveStatus {
@@ -50,6 +50,11 @@ export function NoticeBanner({ notice, onDismiss }: { notice: Notice; onDismiss:
           </>
         )}
       </p>
+      {notice.kind === "failed" && notice.newer && (
+        <button type="button" onClick={() => location.reload()}>
+          Reload
+        </button>
+      )}
       <button type="button" className="ghost icon" aria-label="Dismiss" onClick={onDismiss}>
         ×
       </button>

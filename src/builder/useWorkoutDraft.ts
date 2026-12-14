@@ -142,7 +142,8 @@ function outcomeEvent(r: WriteOutcome): DraftEvent {
     case "invalid_op":
       return { type: "rejected", message: r.message };
     case "not_publishable":
+      return { type: "failed", message: "not publishable" };
     case "failed":
-      return { type: "failed", message: r.reason === "failed" ? r.message : "not publishable" };
+      return { type: "failed", message: r.message, newer: r.newer };
   }
 }

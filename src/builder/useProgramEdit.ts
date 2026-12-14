@@ -81,6 +81,7 @@ export function useProgramEdit(latest: ProgramRow, known: ReadonlySet<string>) {
       core.current = { ...c, doc: local.doc, pending: c.pending + 1 };
       sync(null);
       const gen = c.generation;
+      // The chain must always settle (archive waits on it): anything thrown becomes a failed notice.
       queue.current = queue.current.then(async () => {
         if (gen !== core.current.generation) return;
         const { confirmed } = core.current;
@@ -95,28 +96,39 @@ export function useProgramEdit(latest: ProgramRow, known: ReadonlySet<string>) {
           return;
         }
         if (r.reason === "conflict") return adopt(r.current, { kind: "conflict", by: r.current.updatedBy });
-        adopt(now.confirmed, { kind: r.reason === "invalid_op" ? "rejected" : "failed", message: r.message, lost: now.pending });
-      });
+        if (r.reason === "invalid_op") return adopt(now.confirmed, { kind: "rejected", message: r.message, lost: now.pending });
+        adopt(now.confirmed, { kind: "failed", message: r.message, lost: now.pending, newer: r.newer });
+      }).catch((e: unknown) => adopt(core.current.confirmed, { kind: "failed", message: e instanceof Error ? e.message : String(e), lost: core.current.pending }));
     },
     [known, adopt, catchUp, sync],
   );
 
   /**
-   * Archive or restore: locks editing, waits for queued edits, then writes at the confirmed version. No reload needed
-   * after a restore: the snapshot already has the runs and slot availability of archived programs.
+   * Archive or restore: locks editing, waits for queued edits, then writes at the confirmed version. Runs only if every
+   * edit flushed meanwhile succeeded as ours (the draft machine's Lock.outcome rule): after a conflict or a failure the
+   * program is not what the user saw, so nothing is archived and that notice stays. No reload needed after a restore:
+   * the snapshot already has the runs and slot availability of archived programs.
    */
   const setArchived = useCallback(
     async (archived: boolean): Promise<void> => {
       if (core.current.busy !== null) return;
+      const gen = core.current.generation;
       core.current = { ...core.current, busy: archived ? "archive" : "restore" };
       sync();
       await queue.current;
+      if (core.current.generation !== gen) {
+        // A queued edit conflicted or failed (adopt bumped the generation): keep its notice, write nothing.
+        core.current = { ...core.current, busy: null };
+        sync();
+        return;
+      }
       const p = core.current.confirmed;
       const r = archived ? await programApi.archive(p.id, p.version) : await programApi.unarchive(p.id, p.version);
       core.current = { ...core.current, busy: null };
       if (r.ok) adopt(r.program, null);
       else if (r.reason === "conflict") adopt(r.current, { kind: "conflict", by: r.current.updatedBy });
-      else sync({ kind: "failed", message: r.message, lost: 0 });
+      else if (r.reason === "failed") sync({ kind: "failed", message: r.message, lost: 0, newer: r.newer });
+      else sync({ kind: "rejected", message: r.message, lost: 0 });
     },
     [adopt, sync],
   );

@@ -44,7 +44,7 @@ export type DraftEvent =
   | { type: "saved"; view: WorkoutView }
   | { type: "conflict"; current: WorkoutView }
   | { type: "rejected"; message: string }
-  | { type: "failed"; message: string }
+  | { type: "failed"; message: string; newer?: boolean }
   | { type: "lock"; action: WholeAction }
   | { type: "unlock" }
   /** The locked whole-workout write (publish, discard, archive, restore) succeeded. Unlocks. */
@@ -94,9 +94,10 @@ export function reduce(m: Machine, e: DraftEvent, lib: Library): Machine {
     case "conflict":
       return reload(m, e.current, { kind: "conflict", by: lastWriter(e.current) });
     case "rejected":
-    case "failed":
       // No targeted rebasing: the rolled-back doc may no longer have what the queued edits refer to.
-      return reload(m, m.view, { kind: e.type, message: e.message, lost: pendingGroups(m) });
+      return reload(m, m.view, { kind: "rejected", message: e.message, lost: pendingGroups(m) });
+    case "failed":
+      return reload(m, m.view, { kind: "failed", message: e.message, lost: pendingGroups(m), ...(e.newer ? { newer: true } : {}) });
     case "lock":
       return m.lock ? m : { ...m, lock: { action: e.action, outcome: "ok" } };
     case "unlock":
