@@ -2512,8 +2512,39 @@ fieldset.chips {
 .next-up .wide {
   margin: 0.4rem 0 0.2rem;
 }
+.rows.slots {
+  overflow: visible;
+}
 .slots .slot-row {
-  padding: 0.35rem 0.4rem 0.35rem 0.9rem;
+  position: relative;
+  padding: 0.35rem 0.4rem 0.35rem 0.25rem;
+}
+/* Beats .slot-row.is-next, whose inset bar would replace the lift shadow. */
+.slots .slot-row.dragging {
+  z-index: 5;
+  background: var(--surface);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-md), 0 0 0 2px var(--accent);
+  opacity: 0.96;
+}
+.slot-row.drop-before::before,
+.rows.slots.drop-end::after {
+  content: "";
+  display: block;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--ring);
+}
+.slot-row.drop-before::before {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -2px;
+}
+.slot-move {
+  display: flex;
+  gap: 0.5rem;
 }
 .slot-row.is-next {
   box-shadow: inset 3px 0 0 var(--accent);
@@ -2557,7 +2588,7 @@ fieldset.chips {
 .slot-edit {
   display: grid;
   gap: 0.25rem;
-  padding: 0 0.5rem 0.75rem 0;
+  padding: 0 0.5rem 0.75rem 0.65rem;
 }
 .slot-edit .danger-ghost {
   justify-self: start;

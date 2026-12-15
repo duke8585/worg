@@ -4,10 +4,12 @@
  * An archived program is not in the snapshot: it is fetched and shown with Restore, read-only. Start waits until every
  * edit is saved: the runner checks its slot against the confirmed program, so an unsaved slot would lose its tag.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MAX_SLOTS, type Slot } from "../../shared/program/doc";
 import { nextUp, skipReason, slotLabel, workoutName } from "../../shared/program/progress";
+import { lift, useSortDrag } from "../builder/drag";
 import { TextField } from "../builder/fields";
+import { Grip } from "../builder/Grip";
 import { programApi } from "../builder/programApi";
 import { useProgramEdit } from "../builder/useProgramEdit";
 import { ConfirmAction } from "../components/ConfirmAction";
@@ -79,6 +81,14 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
     }
   };
 
+  const onDrop = useCallback(
+    (slotId: string, _list: string, to: number) => {
+      if (doc.slots.findIndex((s) => s.id === slotId) !== to) dispatch([{ op: "moveSlot", slotId, to }]);
+    },
+    [doc, dispatch],
+  );
+  const { drag, handleProps } = useSortDrag("slots", onDrop);
+
   return (
     <div className="program-page">
       <div className="builder-top">
@@ -121,14 +131,23 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
         {doc.slots.length === 0 ? (
           <p className="muted small">No workouts yet.</p>
         ) : (
-          <ol className="rows slots">
+          <ol className={`rows slots${drag && drag.index === doc.slots.length - 1 ? " drop-end" : ""}`} data-sort-list="slots:all">
             {doc.slots.map((slot, n) => {
               const why = skipReason(data.availability, slot.workout);
               const isNext = next.state === "next" && next.slot.id === slot.id;
               const run = data.workouts.find((w) => w.id === slot.workout);
+              const dragging = drag?.id === slot.id;
+              // The drop index counts rows without the dragged one, so rows after it sit one lower.
+              const before = drag !== null && !dragging && drag.index === n - (n > doc.slots.findIndex((s) => s.id === drag.id) ? 1 : 0);
               return (
-                <li key={slot.id} className={`slot-row${isNext ? " is-next" : ""}${why ? " is-blocked" : ""}`}>
+                <li
+                  key={slot.id}
+                  className={`slot-row${isNext ? " is-next" : ""}${why ? " is-blocked" : ""}${dragging ? " dragging" : ""}${before ? " drop-before" : ""}`}
+                  data-sort-id={slot.id}
+                  style={lift(dragging, drag?.dy ?? 0)}
+                >
                   <div className="slot-main">
+                    <Grip label={`Drag ${slotLabel(doc, slot)}, ${name(slot.workout)}`} {...handleProps(slot.id)} />
                     <span className="slot-chip">{slotLabel(doc, slot)}</span>
                     <span className="slot-name">
                       {run ? <Link href={`/workouts/${encodeURIComponent(slot.workout)}`}>{name(slot.workout)}</Link> : name(slot.workout)}
@@ -136,18 +155,6 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
                       {why && <span className="badge archived">{why}</span>}
                     </span>
                     <span className="slot-actions">
-                      <button type="button" className="ghost icon" aria-label="Move up" disabled={n === 0} onClick={() => dispatch([{ op: "moveSlot", slotId: slot.id, to: n - 1 }])}>
-                        ↑
-                      </button>
-                      <button
-                        type="button"
-                        className="ghost icon"
-                        aria-label="Move down"
-                        disabled={n === doc.slots.length - 1}
-                        onClick={() => dispatch([{ op: "moveSlot", slotId: slot.id, to: n + 1 }])}
-                      >
-                        ↓
-                      </button>
                       <button type="button" className={`ghost icon${open === slot.id ? " on" : ""}`} aria-label="Edit slot" aria-expanded={open === slot.id} onClick={() => setOpen(open === slot.id ? null : slot.id)}>
                         ⋯
                       </button>
@@ -174,6 +181,14 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
                         ))}
                       </select>
                       <p className="small muted">Changing the workout keeps everyone's place.</p>
+                      <div className="slot-move">
+                        <button type="button" disabled={n === 0} onClick={() => dispatch([{ op: "moveSlot", slotId: slot.id, to: n - 1 }])}>
+                          ↑ Move up
+                        </button>
+                        <button type="button" disabled={n === doc.slots.length - 1} onClick={() => dispatch([{ op: "moveSlot", slotId: slot.id, to: n + 1 }])}>
+                          ↓ Move down
+                        </button>
+                      </div>
                       <button type="button" className="danger-ghost" onClick={() => remove(slot)}>
                         Remove from program
                       </button>
