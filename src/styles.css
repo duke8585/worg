@@ -1318,6 +1318,9 @@ fieldset.chips {
 .bitems.drop-end::after {
   content: "";
   display: block;
+  /* Paint over the lifted .dragging row (z-index 5); drop-before overrides position below. */
+  position: relative;
+  z-index: 6;
   height: 3px;
   border-radius: 3px;
   background: var(--accent);
@@ -2531,6 +2534,9 @@ fieldset.chips {
 .rows.slots.drop-end::after {
   content: "";
   display: block;
+  /* Paint over the lifted .dragging row (z-index 5); drop-before overrides position below. */
+  position: relative;
+  z-index: 6;
   height: 3px;
   border-radius: 3px;
   background: var(--accent);
