@@ -1,7 +1,7 @@
 /** `amrap`: as many rounds as possible in N minutes over a list of items. */
 import { z } from "zod";
 import { exerciseLabel } from "../exercise";
-import { countdownCues, lineOf } from "../runner/program";
+import { countdownCues, lineOf } from "../runner/timeline";
 import { formatTarget, TargetSchema } from "../target";
 import { defineKind } from "./kind";
 

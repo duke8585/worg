@@ -1,6 +1,6 @@
 /**
  * decisions.md's worked example in authoring form. Doubles as a unit-test fixture
- * (buildDoc(UPPER_A) must succeed, compileProgram must give the segment counts below) and as the
+ * (buildDoc(UPPER_A) must succeed, compileTimeline must give the segment counts below) and as the
  * shape the seed import (worker/seed.ts) produces from EB presets.
  */
 import type { WorkoutDocInput } from "./doc";

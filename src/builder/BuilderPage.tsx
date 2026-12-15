@@ -11,7 +11,8 @@ import { checkPublishable, type DocProblem, exerciseIds } from "../../shared/wor
 import type { EditOp } from "../../shared/workout/ops";
 import { Link, navigate } from "../lib/router";
 import { ConfirmAction } from "../components/ConfirmAction";
-import { loadSnapshot, type Snapshot } from "../store/snapshot";
+import { NoticeBanner, ReloadButton, SavePill } from "../components/SaveStatus";
+import { loadSnapshot, type Snapshot, setWorkout } from "../store/snapshot";
 import { BlockCard, blockName } from "./BlockCard";
 import { useSortDrag } from "./drag";
 import { FillSheet, type FillMode } from "./FillSheet";
@@ -29,7 +30,7 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
   const [sheet, setSheet] = useState<SheetState>(null);
   const [palette, setPalette] = useState(false);
   const [busy, setBusy] = useState<"publish" | "discard" | "archive" | null>(null);
-  const [writeError, setWriteError] = useState<{ message: string; problems?: DocProblem[] } | null>(null);
+  const [writeError, setWriteError] = useState<{ message: string; problems?: DocProblem[]; newer?: boolean } | null>(null);
 
   const doc = state.status === "ready" ? state.doc : null;
   const onBlockDrop = useCallback(
@@ -97,6 +98,7 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
     setWriteError(null);
     const r = await publish();
     if (r.ok) {
+      setWorkout(r.view);
       await loadSnapshot();
       navigate(`/workouts/${encodeURIComponent(id)}`);
       return;
@@ -110,6 +112,7 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
     setWriteError(null);
     const r = await discard();
     if (r.ok) {
+      setWorkout(r.view);
       await loadSnapshot();
       navigate(published ? `/workouts/${encodeURIComponent(id)}` : "/drafts");
       return;
@@ -124,8 +127,10 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
     setWriteError(null);
     const r = await archive();
     setBusy(null);
-    if (r.ok) await loadSnapshot();
-    else setWriteError(r);
+    if (r.ok) {
+      setWorkout(r.view);
+      await loadSnapshot();
+    } else setWriteError(r);
   };
 
   const picking = sheet?.type === "add" ? blockOf(sheet.blockId) : undefined;
@@ -145,28 +150,7 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
         </span>
       </div>
 
-      {notice && (
-        <div className={`notice ${notice.kind}`} role={notice.kind === "conflict" ? "alert" : "status"}>
-          <p>
-            {notice.kind === "conflict" ? (
-              <>
-                <strong>Updated by {notice.by}.</strong> This is the latest version; check that your last change is still in it.
-              </>
-            ) : notice.kind === "failed" ? (
-              <>
-                <strong>Not saved.</strong> {notice.message}. {lostText(notice.lost)}
-              </>
-            ) : (
-              <>
-                <strong>Change not applied.</strong> {notice.message} {lostText(notice.lost)}
-              </>
-            )}
-          </p>
-          <button type="button" className="ghost icon" aria-label="Dismiss" onClick={dismiss}>
-            ×
-          </button>
-        </div>
-      )}
+      {notice && <NoticeBanner notice={notice} onDismiss={dismiss} />}
       {archived && (
         <div className="notice archived" role="status">
           <p>
@@ -177,7 +161,11 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
             disabled={locked}
             onClick={() => {
               setWriteError(null);
-              void restore().then((r) => (r.ok ? loadSnapshot() : setWriteError(r)));
+              void restore().then((r) => {
+                if (!r.ok) return setWriteError(r);
+                setWorkout(r.view);
+                return loadSnapshot();
+              });
             }}
           >
             Restore
@@ -281,6 +269,7 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
                 ))}
               </ul>
             )}
+            {writeError.newer && <ReloadButton />}
           </div>
         )}
         {!archived && (
@@ -359,14 +348,3 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
   );
 }
 
-const lostText = (lost: number): string => (lost <= 1 ? "That change was undone." : `${lost} changes were undone.`);
-
-function SavePill({ status }: { status: "saving" | "saved" | "conflict" | "error" }) {
-  const text = { saving: "Saving...", saved: "Saved", conflict: "Reloaded", error: "Not saved" }[status];
-  return (
-    <span className={`save-pill ${status}`} role="status" aria-live="polite">
-      <span className="dot" aria-hidden="true" />
-      {text}
-    </span>
-  );
-}

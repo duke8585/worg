@@ -7,7 +7,7 @@
  */
 import { z } from "zod";
 import type { ExerciseId, Library } from "../exercise";
-import type { Segment } from "../runner/program";
+import type { Segment } from "../runner/timeline";
 import { amrap } from "./amrap";
 import { emom } from "./emom";
 import { free } from "./free";

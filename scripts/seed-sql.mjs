@@ -4,7 +4,7 @@
  * needs no seed route on the deployed Worker. Used by scripts/seed-remote.sh, which refuses a database with workouts.
  * Usage: node scripts/seed-sql.mjs <user> > seed.sql
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { runnerImport } from "vite";
 
@@ -15,12 +15,16 @@ const literal = (v) => (v === null || v === undefined ? "NULL" : typeof v === "n
 const mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script: "export default { fetch: () => new Response('') }", d1Databases: ["DB"], compatibilityDate: "2026-10-01" }));
 try {
   const db = await mf.getD1Database("DB");
-  const migration = readFileSync(new URL("../migrations/0001_init.sql", import.meta.url), "utf8").replace(/--.*$/gm, "").split(";").map((s) => s.trim()).filter(Boolean);
+  // Every migration, as the remote database has them all applied before it is seeded.
+  const dir = new URL("../migrations/", import.meta.url);
+  const sql = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort().map((f) => readFileSync(new URL(f, dir), "utf8"));
+  const migration = sql.join(";\n").replace(/--.*$/gm, "").split(";").map((s) => s.trim()).filter(Boolean);
   await db.batch(migration.map((s) => db.prepare(s)));
   // Run seed.ts through Vite (TypeScript, extensionless imports); Miniflare stays a plain node import.
   const { module } = await runnerImport("./worker/seed.ts", { configFile: false });
   const report = await module.seed(db, user);
   if (report.workouts.failed.length > 0) throw new Error(`seed failed: ${JSON.stringify(report.workouts.failed)}`);
+  if (report.programs.failed.length > 0) throw new Error(`seed failed: ${JSON.stringify(report.programs.failed)}`);
   // workouts and workout_revisions reference each other, and a remote file import checks FKs per statement. So each
   // workout goes in first as a draft holding its published doc, then the revisions, then the workout is set to its
   // real published state. Every statement leaves the CHECKs in 0001_init.sql satisfied.
@@ -38,6 +42,7 @@ try {
     out.push(`UPDATE workouts SET published_revision_id = ${literal(w.published_revision_id)}, published_doc = ${literal(w.published_doc)}, draft_doc = ${literal(w.draft_doc)} WHERE id = ${literal(w.id)};`);
   }
   for (const row of await rows("workout_exercises")) insert("workout_exercises", row);
+  for (const row of await rows("programs")) insert("programs", row);
   process.stdout.write(`${out.join("\n")}\n`);
 } finally {
   await mf.dispose();

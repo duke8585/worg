@@ -13,8 +13,9 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import type { Library } from "../../shared/exercise";
 import type { DocProblem, WorkoutDoc } from "../../shared/workout/doc";
 import type { EditOp } from "../../shared/workout/ops";
-import { setHasDraft } from "../store/snapshot";
-import { type DraftEvent, initMachine, isIdle, type Machine, type Notice, reduce, type SaveStatus, saveStatus, takeBatch, type WholeAction } from "./draftMachine";
+import { setWorkout } from "../store/snapshot";
+import type { Notice, SaveStatus } from "../components/SaveStatus";
+import { type DraftEvent, initMachine, isIdle, type Machine, reduce, saveStatus, takeBatch, type WholeAction } from "./draftMachine";
 import { type WorkoutView, workoutApi, type WriteOutcome } from "./workoutApi";
 
 export type DraftState =
@@ -23,7 +24,7 @@ export type DraftState =
   | { status: "ready"; doc: WorkoutDoc; view: WorkoutView; save: SaveStatus; notice: Notice | null; isDraft: boolean; /** publish/discard/archive/restore running: editing is off */ locked: boolean };
 
 /** What publish / discard / archive / restore report back to the page. */
-export type WriteResult = { ok: true; view: WorkoutView } | { ok: false; message: string; problems?: DocProblem[] };
+export type WriteResult = { ok: true; view: WorkoutView } | { ok: false; message: string; problems?: DocProblem[]; newer?: boolean };
 
 export function useWorkoutDraft(
   workoutId: string,
@@ -50,9 +51,10 @@ export function useWorkoutDraft(
       const before = machine.current.view;
       const next = takeBatch(reduce(machine.current, e, libRef.current));
       machine.current = next.machine;
-      // The run list's "has a draft" flag follows every confirmed server view (the first save of a published workout creates its draft).
+      // The run list follows every confirmed server view as a whole row (draft flag, version AND published revision: a
+      // conflict's current row may carry a newer revision too). setWorkout never moves a workout back.
       const after = next.machine.view;
-      if (after !== before && after.published) setHasDraft(after.id, after.draft !== null, after.version);
+      if (after !== before) setWorkout(after);
       if (next.batch) {
         const { expectedVersion, ops } = next.batch;
         void workoutApi.ops(workoutId, expectedVersion, ops).then((r) => apply(outcomeEvent(r)));
@@ -112,7 +114,7 @@ export function useWorkoutDraft(
     apply({ type: "unlock" });
     if (r.reason === "conflict") return { ok: false, message: "This workout changed meanwhile. Check the reloaded version and try again." };
     if (r.reason === "not_publishable") return { ok: false, message: "Not ready to publish", problems: r.problems };
-    return { ok: false, message: r.message };
+    return { ok: false, message: r.message, newer: r.reason === "failed" && r.newer };
   };
 
   const m = machine.current;
@@ -141,7 +143,8 @@ function outcomeEvent(r: WriteOutcome): DraftEvent {
     case "invalid_op":
       return { type: "rejected", message: r.message };
     case "not_publishable":
+      return { type: "failed", message: "not publishable" };
     case "failed":
-      return { type: "failed", message: r.reason === "failed" ? r.message : "not publishable" };
+      return { type: "failed", message: r.message, newer: r.newer };
   }
 }

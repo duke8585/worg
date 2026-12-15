@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { BLOCK_KINDS, blockFacets } from "../../shared/kinds/registry";
 import { SetsModeSchema } from "../../shared/kinds/sets";
-import { compileProgram, DEFAULT_READY_SECONDS } from "../../shared/runner/compile";
+import { compileTimeline, DEFAULT_READY_SECONDS } from "../../shared/runner/compile";
 import { checkPublishable } from "../../shared/workout/doc";
 import { DEMO_LIBRARY, DEMOS, demoById, demoDoc } from "../../shared/workout/demos";
 
@@ -21,14 +21,14 @@ describe("demos", () => {
       const doc = demoDoc(d);
       expect(doc.blocks, d.id).toHaveLength(1);
       expect(checkPublishable(doc, DEMO_LIBRARY).ok, d.id).toBe(true);
-      expect(compileProgram(doc, DEMO_LIBRARY, DEFAULT_READY_SECONDS).segments.length, d.id).toBeGreaterThan(0);
+      expect(compileTimeline(doc, DEMO_LIBRARY, DEFAULT_READY_SECONDS).segments.length, d.id).toBeGreaterThan(0);
     }
   });
   it("ids are unique and short clocks keep demos quick", () => {
     expect(new Set(DEMOS.map((d) => d.id)).size).toBe(DEMOS.length);
     expect(demoById("pyramid")?.glossary).toBe("pyramid");
     for (const d of DEMOS) {
-      for (const s of compileProgram(demoDoc(d), DEMO_LIBRARY, DEFAULT_READY_SECONDS).segments) if (s.clock.type === "countdown" && s.role === "rest") expect(s.clock.seconds, d.id).toBeLessThanOrEqual(15);
+      for (const s of compileTimeline(demoDoc(d), DEMO_LIBRARY, DEFAULT_READY_SECONDS).segments) if (s.clock.type === "countdown" && s.role === "rest") expect(s.clock.seconds, d.id).toBeLessThanOrEqual(15);
     }
   });
 });

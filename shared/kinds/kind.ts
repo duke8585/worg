@@ -11,7 +11,7 @@
  */
 import { z } from "zod";
 import { type ExerciseId, ExerciseIdSchema, type Library } from "../exercise";
-import type { Segment } from "../runner/program";
+import type { Segment } from "../runner/timeline";
 
 export const BlockIdSchema = z.string().regex(/^b[1-9][0-9]*$/).brand<"BlockId">();
 export type BlockId = z.infer<typeof BlockIdSchema>;

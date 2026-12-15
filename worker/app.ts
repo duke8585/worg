@@ -1,24 +1,28 @@
 /**
- * REST API for the SPA. Every workout write goes through workoutStore (worker/workouts.ts); this file maps
- * request -> store call -> JSON, the same way mcp.ts maps tool input.
+ * REST API for the SPA. Every workout write goes through workoutStore (worker/workouts.ts), every program write through
+ * programStore (worker/programs.ts); this file maps request -> store call -> JSON, the same way mcp.ts maps tool input.
  */
 import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { ExerciseFilterSchema, findExercises } from "../shared/fillers";
 import { ExerciseInputSchema, type Library } from "../shared/exercise";
+import { ProgramDocInputSchema } from "../shared/program/doc";
+import { ProgramOpSchema } from "../shared/program/ops";
+import { currentRuns } from "../shared/program/progress";
 import { SessionInputSchema } from "../shared/session";
 import { WorkoutDocInputSchema } from "../shared/workout/doc";
 import { EditOpSchema } from "../shared/workout/ops";
-import { NewerDocError, StoredDocError } from "../shared/workout/upcast";
+import { NewerDocError, StoredDocError } from "../shared/storedDoc";
 import { type AuthEnv, authRoutes, devLoginEnabled, PUBLIC_PATHS, renewedSessionCookie, requestUser, unauthenticated } from "./auth";
 import { archiveExercise, createExercise, type ExerciseWrite, getExercise, loadLibrary, replaceExercise, unarchiveExercise } from "./exercises";
 import type { User } from "./session";
 import { seed } from "./seed";
-import { listSessions, recordSession } from "./sessions";
+import { knownWorkoutIds, type ProgramStore, type ProgramWrite, programStore, slotAvailability } from "./programs";
+import { latestRuns, listSessions, recordSession } from "./sessions";
 import { type WorkoutStore, workoutStore, type WriteResult } from "./workouts";
 
 export type Bindings = { DB: D1Database; ASSETS: Fetcher } & AuthEnv;
-type Env = { Bindings: Bindings; Variables: { user: User; library: () => Promise<Library>; store: WorkoutStore } };
+type Env = { Bindings: Bindings; Variables: { user: User; library: () => Promise<Library>; store: WorkoutStore; programs: ProgramStore } };
 
 /** Loads once per request: a write and the view it returns share one read of the library. */
 export function memo<T>(load: () => Promise<T>): () => Promise<T> {
@@ -39,6 +43,7 @@ app.use("*", async (c, next) => {
   c.set("user", user);
   c.set("library", library);
   c.set("store", workoutStore(c.env.DB, { user, via: "app" }, library));
+  c.set("programs", programStore(c.env.DB, { user, via: "app" }, memo(() => knownWorkoutIds(c.env.DB))));
   await next();
 });
 
@@ -85,6 +90,19 @@ function written(c: Context<Env>, r: WriteResult, okStatus: 200 | 201 = 200): Re
   }
 }
 
+/** The program twin of `written`: same statuses, plus the slot ids an edit created and removed. */
+function programWritten(c: Context<Env>, r: ProgramWrite, okStatus: 200 | 201 = 200): Response {
+  if (r.ok) return c.json({ program: r.view, ...(r.created ? { created: r.created } : {}), ...(r.removed ? { removed: r.removed } : {}) }, okStatus);
+  switch (r.reason) {
+    case "conflict":
+      return c.json({ error: "conflict", current: r.current }, 409);
+    case "not_found":
+      return c.json({ error: "not_found" }, 404);
+    case "invalid_op":
+      return c.json({ error: "invalid_op", opIndex: r.error.opIndex, message: r.error.message }, 422);
+  }
+}
+
 function exerciseWritten(c: Context<Env>, r: ExerciseWrite): Response {
   if (r.ok) return c.json(r.exercise);
   if (r.reason === "conflict") return c.json({ error: "conflict", current: r.current }, 409);
@@ -97,12 +115,35 @@ const list = (s: string | undefined): string[] => (s ? s.split(",").filter(Boole
 // ---------- identity ----------
 app.get("/me", (c) => c.json({ user: c.get("user") }));
 
-/** Everything the SPA caches for offline use: the library (archived included, workouts may reference them) and every live workout. */
+/**
+ * Everything the SPA caches for offline use: the library (archived included, workouts may reference them), every live
+ * workout, every live program, the login's newest run per current program slot (`myRuns`), and `availability`: runnable
+ * or why not for every live workout and every workout a slot points at (worker/programs.ts slotAvailability).
+ * `myRuns` and `availability` cover archived programs too, so restoring one shows the right next slot at once;
+ * `archivedPrograms` (ids and versions) lets the SPA ignore an edit ack older than an archive made elsewhere.
+ */
 app.get("/snapshot", async (c) => {
   const store = c.get("store");
-  const [lib, published, drafts] = await Promise.all([c.get("library")(), store.list({ layer: "published" }), store.list({ layer: "draft" })]);
+  const user = c.get("user");
+  const [lib, published, drafts, everyProgram, runs] = await Promise.all([
+    c.get("library")(),
+    store.list({ layer: "published" }),
+    store.list({ layer: "draft" }),
+    c.get("programs").list({ includeArchived: true }),
+    latestRuns(c.env.DB, user),
+  ]);
   const workouts = new Map([...published, ...drafts].map((w) => [w.id, w]));
-  return c.json({ user: c.get("user"), exercises: [...lib.values()], workouts: [...workouts.values()] });
+  const availability = await slotAvailability(store, everyProgram, [...workouts.values()]);
+  const programs = everyProgram.filter((p) => p.archivedAt === null);
+  return c.json({
+    user,
+    exercises: [...lib.values()],
+    workouts: [...workouts.values()],
+    programs,
+    archivedPrograms: everyProgram.filter((p) => p.archivedAt !== null).map((p) => ({ id: p.id, version: p.version })),
+    myRuns: currentRuns(everyProgram, runs),
+    availability: Object.fromEntries(availability),
+  });
 });
 
 // ---------- exercises ----------
@@ -195,18 +236,59 @@ app.post("/dev/seed", async (c) => {
   return c.json(await seed(c.env.DB, c.get("user")));
 });
 
+// ---------- programs ----------
+/** Live programs by name; `include_archived=true` adds the archived ones. */
+app.get("/programs", async (c) => c.json(await c.get("programs").list({ includeArchived: c.req.query("include_archived") === "true" })));
+
+app.get("/programs/:id", async (c) => {
+  const p = await c.get("programs").get(c.req.param("id"));
+  return p ? c.json(p) : c.json({ error: "not_found" }, 404);
+});
+
+app.post("/programs", async (c) => {
+  const body = await parseBody(c, z.object({ program: ProgramDocInputSchema }));
+  if (!body.ok) return body.res;
+  return programWritten(c, await c.get("programs").create(body.data.program), 201);
+});
+
+app.post("/programs/:id/ops", async (c) => {
+  const body = await parseBody(c, Versioned.extend({ ops: z.array(ProgramOpSchema).min(1).max(50) }));
+  if (!body.ok) return body.res;
+  return programWritten(c, await c.get("programs").edit(c.req.param("id"), body.data.expectedVersion, body.data.ops));
+});
+
+app.post("/programs/:id/archive", async (c) => {
+  const body = await parseBody(c, Versioned);
+  if (!body.ok) return body.res;
+  return programWritten(c, await c.get("programs").archive(c.req.param("id"), body.data.expectedVersion));
+});
+
+app.post("/programs/:id/unarchive", async (c) => {
+  const body = await parseBody(c, Versioned);
+  if (!body.ok) return body.res;
+  return programWritten(c, await c.get("programs").unarchive(c.req.param("id"), body.data.expectedVersion));
+});
+
 // ---------- sessions ----------
 app.get("/sessions", async (c) => {
   const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 50) || 50, 1), 200);
-  return c.json(await listSessions(c.env.DB, { person: c.req.query("person"), workoutId: c.req.query("workout_id"), since: c.req.query("since"), limit }));
+  const q = (k: string) => c.req.query(k);
+  const since = q("since");
+  if (since !== undefined && Number.isNaN(Date.parse(since))) return c.json({ error: "validation", issues: [{ path: "since", message: "a date or datetime" }] }, 400);
+  return c.json(await listSessions(c.env.DB, { person: q("person"), workoutId: q("workout_id"), programId: q("program_id"), since, limit }));
 });
+
+const RECORD_ERRORS = {
+  revision_mismatch: "revisionId is not a revision of workoutId",
+  unknown_program: "program is not a program, or slotId was never one of its slots",
+} as const;
 
 /** The outbox replays this until it gets 200/201; a 422 stays visible in the UI instead of retrying. */
 app.post("/sessions", async (c) => {
   const body = await parseBody(c, SessionInputSchema);
   if (!body.ok) return body.res;
   const r = await recordSession(c.env.DB, c.get("user"), body.data, now());
-  if ("error" in r) return c.json({ error: r.error, message: "revisionId is not a revision of workoutId" }, 422);
+  if ("error" in r) return c.json({ error: r.error, message: RECORD_ERRORS[r.error] }, 422);
   return c.json(r, r.stored === "new" ? 201 : 200);
 });
 

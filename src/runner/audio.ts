@@ -8,7 +8,7 @@
  *   tap:       silent, pulse only (a tap started or ended a segment; the hook for a sound later)
  * `unlockAudio` must run inside a user gesture (the Start tap), or iOS keeps the context muted.
  */
-import type { Cue } from "../../shared/runner/program";
+import type { Cue } from "../../shared/runner/timeline";
 
 export type Signal = Cue["sound"] | "tap";
 

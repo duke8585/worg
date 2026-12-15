@@ -1,7 +1,8 @@
 /**
  * MCP tools. Same shape as fridge-door worker/mcp.ts: one stateless McpServer per request, bound to
  * the OAuth user, so Claude acts as that household member. Every workout write goes through
- * workoutStore (worker/workouts.ts); this file only maps tool input -> store call -> tool result.
+ * workoutStore (worker/workouts.ts), every program write through programStore (worker/programs.ts);
+ * this file only maps tool input -> store call -> tool result.
  *
  * Kind documentation in descriptions is GENERATED from the registry (kindsReference()), so adding a
  * kind updates what Claude is told without touching this file.
@@ -12,32 +13,19 @@ import { EquipmentSchema, type Exercise, ExerciseIdSchema, ExerciseInputSchema, 
 import { FillRequestSchema, findExercises } from "../shared/fillers";
 import { BlockIdSchema } from "../shared/kinds/kind";
 import { BlockKindSchema, blockVariant, kindLabel, kindsReference } from "../shared/kinds/registry";
-import { checkPublishable, type WorkoutDoc, WorkoutDocInputSchema } from "../shared/workout/doc";
+import { checkPublishable, type WorkoutDoc, WorkoutDocInputSchema, WorkoutIdSchema } from "../shared/workout/doc";
 import { NOTES_MARKDOWN } from "../shared/markdown";
 import { docToMarkdown, estimateSeconds } from "../shared/workout/derive";
 import { EditOpSchema } from "../shared/workout/ops";
+import { ProgramIdSchema } from "../shared/program/doc";
+import { usesText } from "../shared/program/progress";
 import { archiveExercise, createExercise, type ExerciseWrite, getExercise, replaceExercise, unarchiveExercise } from "./exercises";
+import { registerProgramTools } from "./mcp/programs";
+import { fail, type McpContext, ok, READ, type ToolResult, WRITE } from "./mcp/tool";
 import { listSessions } from "./sessions";
-import type { WorkoutStore, WorkoutView, WriteResult } from "./workouts";
+import type { WorkoutView, WriteResult } from "./workouts";
 
-export type McpContext = { db: D1Database; user: string; origin: string; store: WorkoutStore; library: () => Promise<Library> };
-
-type ToolResult = {
-  content: { type: "text"; text: string }[];
-  structuredContent?: Record<string, unknown>;
-  isError?: boolean;
-};
-
-const ok = (data: Record<string, unknown>): ToolResult => ({ content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data });
-const fail = (message: string, data?: Record<string, unknown>): ToolResult => ({
-  content: [{ type: "text", text: data ? `${message}\n${JSON.stringify(data)}` : message }],
-  isError: true,
-});
-
-const READ = { readOnlyHint: true, openWorldHint: false } as const;
-const WRITE = { readOnlyHint: false, destructiveHint: false, openWorldHint: false } as const;
-
-const WorkoutId = z.string().min(1).max(80).describe("Workout id, from search_workouts");
+const WorkoutId = WorkoutIdSchema.describe("Workout id, from search_workouts");
 const Version = z
   .number()
   .int()
@@ -58,6 +46,8 @@ function serverInstructions(user: string): string {
     "Every write takes expected_version and returns the new version; pass that one to your next write.",
     "Exercise ids are slugs from search_exercises. Unknown ids are rejected; never invent one, create it with put_exercise if the user wants it.",
     "Sessions are read-only for you: list_sessions shows what was run and the comments people left.",
+    "A program is an ordered rotation of workouts (slots): whoever feels like training does the next slot. Where each person stands is derived from their sessions, never stored; list_programs answers \"what should I train next?\" for anyone. Program edits go live at once (no drafts).",
+    "When you create a program, set its `rhythm`: a soft week suggestion in plain words (e.g. \"Mon+Tue A, Wed rest, Thu+Fri B, Sun rest\"). It is advisory and shown on the program card; the slot order alone decides what is next.",
   ].join("\n");
 }
 
@@ -143,7 +133,8 @@ const CREATE_EXAMPLE = JSON.stringify({
   },
 });
 
-export function createWorgServer({ db, user, store, library }: McpContext): McpServer {
+export function createWorgServer(ctx: McpContext): McpServer {
+  const { db, user, store, programs, library } = ctx;
   const server = new McpServer({ name: "worg", version: "1.0.0" }, { instructions: serverInstructions(user) });
 
   // ---- exercises ----
@@ -266,14 +257,14 @@ export function createWorgServer({ db, user, store, library }: McpContext): McpS
     "get_workout",
     {
       description:
-        "One workout: version (pass it to your next write), status, the doc edits apply to (the draft if there is one, else the published version) as JSON and as markdown with block/item ids, estimated duration, the draft's publish problems, and the published revision (with its own markdown when a draft differs from it).",
+        "One workout: version (pass it to your next write), status, the doc edits apply to (the draft if there is one, else the published version) as JSON and as markdown with block/item ids, estimated duration, the draft's publish problems, the published revision (with its own markdown when a draft differs from it), and `programs`: the live programs with a slot pointing at it.",
       inputSchema: z.object({ id: WorkoutId }),
       annotations: READ,
     },
     async ({ id }) => {
-      const [view, lib] = await Promise.all([store.get(id), library()]);
+      const [view, lib, usedBy] = await Promise.all([store.get(id), library(), programs.usedBy(id)]);
       if (!view) return fail(`No workout "${id}". Use search_workouts (layer "draft" for drafts) to find ids.`);
-      return ok(describeWorkout(view, lib));
+      return ok({ ...describeWorkout(view, lib), programs: usedBy });
     },
   );
   server.registerTool(
@@ -354,11 +345,20 @@ export function createWorgServer({ db, user, store, library }: McpContext): McpS
     "archive_workout",
     {
       description:
-        "Archive a workout, published or not: it disappears from the run list and the drafts list, but nothing is deleted (revisions and sessions stay). Reversible with unarchive_workout. Archiving an archived workout is a no-op.",
+        "Archive a workout, published or not: it disappears from the run list and the drafts list, but nothing is deleted (revisions and sessions stay). Programs with a slot pointing at it skip that slot until it is restored (the result lists them under `programs`). Reversible with unarchive_workout. Archiving an archived workout is a no-op.",
       inputSchema: z.object({ id: WorkoutId, expected_version: Version }),
       annotations: { ...WRITE, destructiveHint: true },
     },
-    async ({ id, expected_version }) => written(id, await store.archive(id, expected_version), await library()),
+    async ({ id, expected_version }) => {
+      const [r, lib] = await Promise.all([store.archive(id, expected_version), library()]);
+      if (!r.ok) return writeFailure(id, r, lib);
+      const usedBy = await programs.usedBy(id);
+      const note =
+        usedBy.length === 0
+          ? null
+          : `Still in ${usesText(usedBy)}: those programs now skip it until it is restored.`;
+      return ok({ ...describeWorkout(r.view, lib), programs: usedBy, ...(note ? { note } : {}) });
+    },
   );
   server.registerTool(
     "unarchive_workout",
@@ -376,22 +376,22 @@ export function createWorgServer({ db, user, store, library }: McpContext): McpS
     "list_sessions",
     {
       description:
-        "Finished sessions, newest first: who ran which workout (and which published revision), when, and the comment they left. Default: everyone in the household, the last 30 days. `since` is a date (YYYY-MM-DD).",
+        "Finished sessions, newest first: who ran which workout (and which published revision), when, the comment they left, and the program slot the run filled (program_id, slot_id; null when it was run outside a program). Default: everyone in the household, the last 30 days. `since` is a date (YYYY-MM-DD).",
       inputSchema: z.object({
         person: z.string().optional(),
         workout_id: WorkoutId.optional(),
+        program_id: ProgramIdSchema.optional(),
         since: z.iso.date().optional(),
         limit: z.number().int().min(1).max(200).default(50),
       }),
       annotations: READ,
     },
-    async ({ person, workout_id, since, limit }) => {
-      const sessions = await listSessions(db, { person, workoutId: workout_id, since: since ?? daysAgo(30), limit });
-      const names = new Map<string, string>();
-      for (const id of new Set(sessions.map((s) => s.workoutId))) {
-        const v = await store.get(id);
-        if (v) names.set(id, (v.published?.doc ?? v.draft!.doc).name);
-      }
+    async ({ person, workout_id, program_id, since, limit }) => {
+      const sessions = await listSessions(db, { person, workoutId: workout_id, programId: program_id, since: since ?? daysAgo(30), limit });
+      // Two queries however many sessions: every program (few, tiny) and the workouts these sessions ran.
+      const [programViews, workoutViews] = await Promise.all([programs.list({ includeArchived: true }), store.getMany(sessions.map((s) => s.workoutId))]);
+      const programNames = new Map(programViews.map((p) => [p.id, p.doc.name]));
+      const names = new Map(workoutViews.map((v) => [v.id, (v.published?.doc ?? v.draft!.doc).name]));
       return ok({
         sessions: sessions.map((s) => ({
           id: s.id,
@@ -401,10 +401,15 @@ export function createWorgServer({ db, user, store, library }: McpContext): McpS
           revision_id: s.revisionId,
           finished_at: s.finishedAt,
           comment: s.comment ?? null,
+          program_id: s.program?.programId ?? null,
+          program_name: s.program ? (programNames.get(s.program.programId) ?? null) : null,
+          slot_id: s.program?.slotId ?? null,
         })),
       });
     },
   );
+
+  registerProgramTools(server, ctx);
 
   // ---- reference resources ----
   server.registerResource("kinds", "worg://kinds", { title: "Block kinds", description: "Fields, presets and examples of every block kind", mimeType: "text/markdown" }, async (uri) => ({

@@ -19,14 +19,8 @@
 import type { Library } from "../../shared/exercise";
 import type { WorkoutDoc } from "../../shared/workout/doc";
 import { applyOps, type EditOp } from "../../shared/workout/ops";
+import { type Notice, type SaveStatus, statusOf } from "../components/SaveStatus";
 import { editableDoc, lastWriter, type WorkoutView } from "./view";
-
-export type Notice =
-  | { kind: "conflict"; by: string }
-  /** The server refused a batch (422) or the builder produced an op that does not apply locally. `lost`: changes dropped. */
-  | { kind: "rejected"; message: string; lost: number }
-  /** Network or server error: the changes were undone. */
-  | { kind: "failed"; message: string; lost: number };
 
 export type WholeAction = "publish" | "discard" | "archive" | "restore";
 /** While set, edits are refused. `outcome` turns from "ok" to the first save failure seen after locking. */
@@ -50,7 +44,7 @@ export type DraftEvent =
   | { type: "saved"; view: WorkoutView }
   | { type: "conflict"; current: WorkoutView }
   | { type: "rejected"; message: string }
-  | { type: "failed"; message: string }
+  | { type: "failed"; message: string; newer?: boolean }
   | { type: "lock"; action: WholeAction }
   | { type: "unlock" }
   /** The locked whole-workout write (publish, discard, archive, restore) succeeded. Unlocks. */
@@ -58,8 +52,6 @@ export type DraftEvent =
   | { type: "dismiss" };
 
 export type Batch = { expectedVersion: number; ops: EditOp[] };
-export type SaveStatus = "saving" | "saved" | "conflict" | "error";
-
 /** POST /api/workouts/:id/ops accepts at most 50 ops (worker/app.ts). */
 export const MAX_BATCH_OPS = 50;
 
@@ -102,9 +94,10 @@ export function reduce(m: Machine, e: DraftEvent, lib: Library): Machine {
     case "conflict":
       return reload(m, e.current, { kind: "conflict", by: lastWriter(e.current) });
     case "rejected":
-    case "failed":
       // No targeted rebasing: the rolled-back doc may no longer have what the queued edits refer to.
-      return reload(m, m.view, { kind: e.type, message: e.message, lost: pendingGroups(m) });
+      return reload(m, m.view, { kind: "rejected", message: e.message, lost: pendingGroups(m) });
+    case "failed":
+      return reload(m, m.view, { kind: "failed", message: e.message, lost: pendingGroups(m), ...(e.newer ? { newer: true } : {}) });
     case "lock":
       return m.lock ? m : { ...m, lock: { action: e.action, outcome: "ok" } };
     case "unlock":
@@ -129,9 +122,5 @@ export function takeBatch(m: Machine): { machine: Machine; batch: Batch | null }
 
 export const isIdle = (m: Machine): boolean => m.inflight === null && m.buffer.length === 0;
 
-export function saveStatus(m: Machine): SaveStatus {
-  if (!isIdle(m)) return "saving";
-  if (m.notice?.kind === "conflict") return "conflict";
-  if (m.notice?.kind === "failed") return "error";
-  return "saved";
-}
+export const saveStatus = (m: Machine): SaveStatus => statusOf(!isIdle(m), m.notice);
+

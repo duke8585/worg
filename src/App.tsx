@@ -8,21 +8,32 @@ import { ExerciseList } from "./pages/ExerciseList";
 import { ExercisePage } from "./pages/ExercisePage";
 import { WorkoutList } from "./pages/WorkoutList";
 import { WorkoutPage } from "./pages/WorkoutPage";
+import { ProgramPage } from "./pages/ProgramPage";
+import { ProgramsPage } from "./pages/ProgramsPage";
 import { HelpPage } from "./pages/HelpPage";
 import { DemoRunPage, RunPage } from "./runner/RunPage";
-import { loadSnapshot, type Snapshot, snapshot } from "./store/snapshot";
+import { loadSnapshot, type Snapshot, type Stale, snapshot } from "./store/snapshot";
 
 export function App() {
   const route = matchRoute(usePath());
   const state = useSignal(snapshot);
   // The runner owns the whole screen: no header, nothing to mis-tap mid-set.
-  if (route.name === "run" && state.status === "ready") return <RunPage key={route.id} id={route.id} data={state.data} />;
+  if (route.name === "run" && state.status === "ready")
+    return <RunPage key={`${route.id}/${route.program}/${route.slot}`} id={route.id} data={state.data} from={route.program && route.slot ? { programId: route.program, slotId: route.slot } : null} />;
   // Demos need no data: their library and workout are built in (shared/workout/demos.ts).
   if (route.name === "demo") return <DemoRunPage key={route.id} id={route.id} />;
   const ready = (render: (data: Snapshot) => ReactNode): ReactNode => {
     if (state.status === "loading") return <p className="muted">Loading...</p>;
     if (state.status === "error")
-      return (
+      return state.newer ? (
+        <p className="error">
+          worg was updated.{" "}
+          <button type="button" className="link" onClick={() => location.reload()}>
+            Reload
+          </button>{" "}
+          to get the new version.
+        </p>
+      ) : (
         <p className="error">
           Could not load: {state.message}{" "}
           <button type="button" className="link" onClick={() => void loadSnapshot()}>
@@ -34,8 +45,9 @@ export function App() {
   };
   return (
     <>
-      <Header user={state.status === "ready" ? state.data.user : undefined} section={route.name === "exercises" || route.name === "exercise" ? "exercises" : route.name === "drafts" || route.name === "edit" ? "drafts" : "workouts"} />
+      <Header user={state.status === "ready" ? state.data.user : undefined} section={sectionOf(route.name)} />
       <main className="page">
+        {state.status === "ready" && state.stale && <StaleNotice stale={state.stale} />}
         {route.name === "help" ? (
           <HelpPage />
         ) : (
@@ -45,6 +57,10 @@ export function App() {
               return <WorkoutList data={data} />;
             case "workout":
               return <WorkoutPage key={route.id} id={route.id} data={data} />;
+            case "programs":
+              return <ProgramsPage data={data} />;
+            case "program":
+              return <ProgramPage key={route.id} id={route.id} data={data} />;
             case "drafts":
               return <DraftsPage data={data} />;
             case "edit":
@@ -69,7 +85,16 @@ export function App() {
   );
 }
 
-function Header({ user, section }: { user: string | undefined; section: "workouts" | "drafts" | "exercises" }) {
+type Section = "workouts" | "programs" | "drafts" | "exercises";
+
+function sectionOf(route: ReturnType<typeof matchRoute>["name"]): Section {
+  if (route === "exercises" || route === "exercise") return "exercises";
+  if (route === "drafts" || route === "edit") return "drafts";
+  if (route === "programs" || route === "program") return "programs";
+  return "workouts";
+}
+
+function Header({ user, section }: { user: string | undefined; section: Section }) {
   return (
     <header className="app-header">
       <Link href="/" className="brand">
@@ -78,6 +103,9 @@ function Header({ user, section }: { user: string | undefined; section: "workout
       <nav className="tabs">
         <Link href="/" className={section === "workouts" ? "on" : undefined}>
           Workouts
+        </Link>
+        <Link href="/programs" className={section === "programs" ? "on" : undefined}>
+          Programs
         </Link>
         <Link href="/drafts" className={section === "drafts" ? "on" : undefined}>
           Drafts
@@ -97,5 +125,23 @@ function Header({ user, section }: { user: string | undefined; section: "workout
         </button>
       </form>
     </header>
+  );
+}
+
+/** A refresh failed while the page kept its data: say so, non-blocking. A newer server needs a reload, not a retry. */
+function StaleNotice({ stale }: { stale: Stale }) {
+  return (
+    <div className="notice failed" role="status">
+      <p>{stale.newer ? "worg was updated. Reload to get the new version." : `Couldn't refresh: ${stale.message}. Showing what was loaded before.`}</p>
+      {stale.newer ? (
+        <button type="button" onClick={() => location.reload()}>
+          Reload
+        </button>
+      ) : (
+        <button type="button" onClick={() => void loadSnapshot()}>
+          Retry
+        </button>
+      )}
+    </div>
   );
 }

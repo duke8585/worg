@@ -102,6 +102,13 @@
                     ],
                     "importNamePattern": "WorkoutDocSchema",
                     "message": "Stored docs are read only through readDoc (shared/workout/upcast.ts), which upcasts before parsing."
+                  },
+                  {
+                    "group": [
+                      "**/program/doc"
+                    ],
+                    "importNamePattern": "ProgramDocSchema",
+                    "message": "Stored programs are read only through readProgramDoc (shared/program/doc.ts), which upcasts before parsing."
                   }
                 ]
               }

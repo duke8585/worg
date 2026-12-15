@@ -16,12 +16,11 @@
  *
  * Steps so far: 2 = the sets ladder model (setsV1toV2 below). A step sets `schemaVersion` itself.
  */
+import { type Json, readVersioned, type Steps } from "../storedDoc";
 import { CURRENT_SCHEMA_VERSION, type WorkoutDoc, WorkoutDocSchema } from "./doc";
 
-type Json = Record<string, unknown>;
-
 /** Step to version N, keyed by N. Contiguous from 2 to CURRENT_SCHEMA_VERSION (asserted by a unit test). */
-export const STEPS: Readonly<Record<number, (doc: Json) => Json>> = {
+export const STEPS: Steps = {
   2: (doc) => ({ ...mapBlocks(doc, "sets", setsV1toV2), schemaVersion: 2 }),
 };
 
@@ -43,43 +42,12 @@ function setsV1toV2(json: Json): Json {
   return { ...b, restSeconds: 0, rounds, roundRestSeconds: b.restSeconds, items: b.items.map((i) => ({ ...i, sets: 1 })) };
 }
 
-export class StoredDocError extends Error {
-  constructor(
-    message: string,
-    readonly schemaVersion: unknown,
-  ) {
-    super(message);
-  }
-}
-
-/** The doc was written by a newer build than this one: the SPA should prompt to reload, not report corruption. */
-export class NewerDocError extends StoredDocError {}
-
 /**
- * Upcast then validate. Throws StoredDocError for a version newer than this build knows (an old
+ * Upcast then validate (shared/storedDoc.ts readVersioned). Throws StoredDocError for a version newer than this build knows (an old
  * cached SPA reading a doc written by a newer Worker: the SPA should prompt to reload) or for a doc
  * that fails validation after upcasting (a bug; never silently dropped).
  */
-export function readDoc(json: unknown): WorkoutDoc {
-  const parsed = WorkoutDocSchema.safeParse(upcast(json, STEPS, CURRENT_SCHEMA_VERSION));
-  if (!parsed.success) throw new StoredDocError(`stored workout is invalid: ${parsed.error.message}`, (json as Json).schemaVersion);
-  return parsed.data;
-}
-
-/** The step chain alone, over plain JSON; readDoc runs it with the real STEPS. Exported so the chain is testable with fake steps. */
-export function upcast(json: unknown, steps: Readonly<Record<number, (doc: Json) => Json>>, target: number): Json {
-  if (typeof json !== "object" || json === null || Array.isArray(json)) throw new StoredDocError("stored workout is not an object", undefined);
-  const v = (json as Json).schemaVersion;
-  if (typeof v !== "number" || !Number.isInteger(v) || v < 1) throw new StoredDocError(`stored workout has no valid schemaVersion (${String(v)})`, v);
-  if (v > target) throw new NewerDocError(`stored workout is schemaVersion ${v}, newer than this app (${target}); reload to update`, v);
-  let doc = json as Json;
-  for (let n = v + 1; n <= target; n++) {
-    const step = steps[n];
-    if (!step) throw new StoredDocError(`no upcast step to schemaVersion ${n}`, v);
-    doc = step(doc);
-  }
-  return doc;
-}
+export const readDoc = (json: unknown): WorkoutDoc => readVersioned(json, { steps: STEPS, target: CURRENT_SCHEMA_VERSION, schema: WorkoutDocSchema, noun: "workout" });
 
 /** Helper for steps: apply `f` to every block of one kind, as plain JSON. */
 export function mapBlocks(doc: Json, kind: string, f: (block: Json) => Json): Json {

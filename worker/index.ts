@@ -10,6 +10,7 @@ import { users } from "./auth";
 import { loadLibrary } from "./exercises";
 import { createWorgServer } from "./mcp";
 import { authorize } from "./oauth";
+import { knownWorkoutIds, programStore } from "./programs";
 import { workoutStore } from "./workouts";
 
 export type Env = Bindings & {
@@ -27,7 +28,8 @@ export const mcpApi = {
     const handler = createMcpHandler(() => {
       const library = memo(() => loadLibrary(env.DB));
       const store = workoutStore(env.DB, { user, via: "mcp" }, library);
-      return createWorgServer({ db: env.DB, user, origin: new URL(req.url).origin, store, library });
+      const programs = programStore(env.DB, { user, via: "mcp" }, memo(() => knownWorkoutIds(env.DB)));
+      return createWorgServer({ db: env.DB, user, origin: new URL(req.url).origin, store, programs, library });
     });
     return handler(req, env, ctx);
   },

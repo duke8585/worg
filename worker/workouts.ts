@@ -26,8 +26,9 @@ import type { BlockId } from "../shared/kinds/kind";
 import { checkPublishable, type DocProblem, type WorkoutDoc, type WorkoutDocInput } from "../shared/workout/doc";
 import { type IndexLayer, type IndexRow, indexRows } from "../shared/workout/derive";
 import { applyOps, buildDoc, type EditOp, type OpError } from "../shared/workout/ops";
-import { readDoc, StoredDocError } from "../shared/workout/upcast";
-import { freeSlug, slugify } from "./exercises";
+import { parseStored } from "../shared/storedDoc";
+import { readDoc } from "../shared/workout/upcast";
+import { insertWithFreeSlug, slugify } from "./slug";
 
 export type Actor = { user: string; via: "app" | "mcp" | "seed" };
 
@@ -61,6 +62,8 @@ export type WorkoutFilter = {
 
 export type WorkoutStore = {
   get(id: string): Promise<WorkoutView | null>;
+  /** Several by id in ONE query (archived included); unknown ids are left out. For per-slot lookups (D1 query budget). */
+  getMany(ids: readonly string[]): Promise<WorkoutView[]>;
   /**
    * Run list (published, not archived) or drafts list. Filters use the derived index:
    * `exercise` -> workouts using it, `kind`/`variant` -> "with a drop set".
@@ -110,15 +113,7 @@ const SELECT_VIEW = `SELECT w.id, w.version, w.created_at, w.archived_at, w.publ
   FROM workouts w LEFT JOIN workout_revisions r ON r.id = w.published_revision_id`;
 
 /** The only path from a stored doc column to a WorkoutDoc: JSON.parse, then readDoc (upcast + validate). */
-function stored(json: string): WorkoutDoc {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(json);
-  } catch {
-    throw new StoredDocError("stored workout is not JSON", undefined);
-  }
-  return readDoc(raw);
-}
+const stored = (json: string): WorkoutDoc => parseStored(json, readDoc, "workout");
 
 function toView(r: Row): WorkoutView {
   return {
@@ -205,6 +200,12 @@ export function workoutStore(db: D1Database, actor: Actor, loadLibrary: () => Pr
   return {
     get,
 
+    async getMany(ids) {
+      if (ids.length === 0) return [];
+      const { results } = await db.prepare(`${SELECT_VIEW} WHERE w.id IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify([...new Set(ids)])).all<Row>();
+      return results.map(toView);
+    },
+
     async list(filter) {
       const where = [filter.layer === "published" ? "w.published_doc IS NOT NULL" : "w.draft_doc IS NOT NULL"];
       if (!filter.includeArchived) where.push("w.archived_at IS NULL");
@@ -235,27 +236,18 @@ export function workoutStore(db: D1Database, actor: Actor, loadLibrary: () => Pr
     async create(input) {
       const res = buildDoc(input, await loadLibrary());
       if (!res.ok) return { ok: false, reason: "invalid_op", error: res.error };
-      const base = slugify(res.doc.name) || "workout";
-      for (let attempt = 0; ; attempt++) {
-        const { results } = await db.prepare("SELECT id FROM workouts WHERE id = ?1 OR id LIKE ?1 || '-%'").bind(base).all<{ id: string }>();
-        const id = freeSlug(base, new Set(results.map((r) => r.id)));
+      const { id } = await insertWithFreeSlug(db, "workouts", slugify(res.doc.name) || "workout", (id) => {
         const token = crypto.randomUUID();
-        try {
-          await db.batch([
-            db
-              .prepare(
-                "INSERT INTO workouts (id, draft_doc, draft_updated_by, draft_updated_at, version, write_token, created_by, created_at) VALUES (?1, ?3, ?4, ?5, 1, ?2, ?4, ?5)",
-              )
-              .bind(id, token, JSON.stringify(res.doc), actor.user, now()),
-            ...insertIndex(db, id, token, indexRows(res.doc, "draft")),
-          ]);
-        } catch (e) {
-          // Two creates of the same name raced for one id: pick again.
-          if (attempt < 2 && String(e).includes("UNIQUE constraint failed")) continue;
-          throw e;
-        }
-        return settled(id, true, res.created);
-      }
+        return db.batch([
+          db
+            .prepare(
+              "INSERT INTO workouts (id, draft_doc, draft_updated_by, draft_updated_at, version, write_token, created_by, created_at) VALUES (?1, ?3, ?4, ?5, 1, ?2, ?4, ?5)",
+            )
+            .bind(id, token, JSON.stringify(res.doc), actor.user, now()),
+          ...insertIndex(db, id, token, indexRows(res.doc, "draft")),
+        ]);
+      });
+      return settled(id, true, res.created);
     },
 
     async edit(id, expectedVersion, ops) {

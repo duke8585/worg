@@ -1,14 +1,21 @@
 /**
  * Boundaries lint cannot express (module-map.md, "Enforced boundaries"). The import rules live in biome.json.
- * Writes to the workout tables exist only in worker/workouts.ts, so the write_token protocol has one home.
+ * Each table set has one writer module: worker/workouts.ts for the workout tables (so the write_token protocol has one
+ * home), worker/programs.ts for programs (so the version guard has one home).
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const root = join(import.meta.dirname, "..");
-const WORKOUT_TABLES = ["workouts", "workout_revisions", "workout_exercises"];
-const WRITE = new RegExp(String.raw`\b(insert\s+(or\s+\w+\s+)?into|update|delete\s+from)\s+["\x60]?(${WORKOUT_TABLES.join("|")})\b`, "i");
+const OWNERS: Record<string, string> = {
+  workouts: join("worker", "workouts.ts"),
+  workout_revisions: join("worker", "workouts.ts"),
+  workout_exercises: join("worker", "workouts.ts"),
+  programs: join("worker", "programs.ts"),
+};
+const writes = (tables: readonly string[]) => new RegExp(String.raw`\b(insert\s+(or\s+\w+\s+)?into|update|delete\s+from)\s+["\x60]?(${tables.join("|")})\b`, "i");
+const WRITE = writes(Object.keys(OWNERS));
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -20,19 +27,19 @@ function sourceFiles(dir: string): string[] {
 
 describe("boundaries", () => {
   it("the pattern catches the write forms it is meant to catch", () => {
-    for (const sql of ["INSERT INTO workouts (id)", "insert or ignore into workout_exercises", "UPDATE workouts SET", "DELETE FROM workout_revisions"]) {
+    for (const sql of ["INSERT INTO workouts (id)", "insert or ignore into workout_exercises", "UPDATE workouts SET", "DELETE FROM workout_revisions", "UPDATE programs SET"]) {
       expect(WRITE.test(sql), sql).toBe(true);
     }
     expect(WRITE.test("SELECT * FROM workouts")).toBe(false);
     expect(WRITE.test("INSERT INTO sessions")).toBe(false);
+    expect(WRITE.test("SELECT 1 FROM programs WHERE id = ?8")).toBe(false);
   });
 
-  it("only worker/workouts.ts writes the workout tables", () => {
-    const offenders = ["worker", "src", "shared"]
-      .flatMap((d) => sourceFiles(join(root, d)))
-      .map((p) => relative(root, p))
-      .filter((p) => p !== join("worker", "workouts.ts"))
-      .filter((p) => WRITE.test(readFileSync(join(root, p), "utf8")));
+  it("each table set is written only by its owner", () => {
+    const files = ["worker", "src", "shared"].flatMap((d) => sourceFiles(join(root, d))).map((p) => relative(root, p));
+    const offenders = Object.entries(OWNERS).flatMap(([table, owner]) =>
+      files.filter((p) => p !== owner && writes([table]).test(readFileSync(join(root, p), "utf8"))).map((p) => `${p} writes ${table}`),
+    );
     expect(offenders).toEqual([]);
   });
 });

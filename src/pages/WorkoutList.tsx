@@ -5,7 +5,7 @@ import { duration, shortDate } from "../lib/format";
 import { Link } from "../lib/router";
 import { signal, useSignal } from "../lib/signal";
 import { compareWorkouts, DEFAULT_SORT, nextSort, SORTS, type Sort } from "../lib/workoutSort";
-import { loadSnapshot, type Snapshot } from "../store/snapshot";
+import { loadSnapshot, type Snapshot, setWorkout } from "../store/snapshot";
 
 /** What a list card names: the published doc, else the draft of a never-published workout. */
 const docOf = (w: WorkoutView) => (w.published ?? w.draft)!.doc;
@@ -51,6 +51,7 @@ export function WorkoutList({ data }: { data: Snapshot }) {
       return setError(r.reason === "conflict" ? "This workout changed meanwhile. Check it and tap Restore again." : "message" in r ? r.message : "Could not restore");
     }
     setArchived((list) => list?.filter((x) => x.id !== w.id) ?? null);
+    setWorkout(r.view);
     await loadSnapshot();
   };
 

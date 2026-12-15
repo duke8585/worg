@@ -9,13 +9,19 @@
  *              sides, halfway beep) and then waits; worg's `timed` gives the same work block and a halfway beep for
  *              leftRight exercises, and replaces EB's open rest with a fixed short rest (rationale.md, reconciliation).
  *
+ *   programs   one per A/B preset pair (Lower + Core, Upper, Mobility, HIIT): a loop of A then B, with a soft rhythm.
+ *
  * Idempotent: existing exercise ids are left as they are (edits survive a reseed), and a preset whose workout id exists
  * is skipped, except a never-published one (a seed that stopped between create and publish), which gets published.
- * Workouts are written through workoutStore with via "seed", so revisions record the seed as their source.
+ * Workouts are written through workoutStore with via "seed", so revisions record the seed as their source. A program
+ * whose id exists is skipped; one whose workouts are missing is reported as failed.
  */
 import { type ExerciseId, ExerciseIdSchema, type ExerciseInput, ExerciseInputSchema, type Library } from "../shared/exercise";
 import type { WorkoutDocInput } from "../shared/workout/doc";
-import { insertExercisesKeepingIds, loadLibrary, slugify } from "./exercises";
+import type { ProgramDocInput } from "../shared/program/doc";
+import { insertExercisesKeepingIds, loadLibrary } from "./exercises";
+import { slugify } from "./slug";
+import { knownWorkoutIds, programStore } from "./programs";
 import { EB_EXERCISES, EB_PRESETS, type EbExercise, type EbPreset } from "./seedData";
 import { workoutStore } from "./workouts";
 
@@ -62,9 +68,29 @@ export function ebPresetDoc(p: EbPreset, lib: Library): { input: WorkoutDocInput
   };
 }
 
+/** The soft week suggestion every seeded A/B program gets (advisory, shown on the card). */
+export const SEED_RHYTHM = "A and B in turn, 2-3 times a week, a rest day between";
+
+/**
+ * The EB presets come in A/B pairs ("Upper A", "Upper B"). Each pair whose name stem is shared becomes one program named
+ * after the stem, slots A then B labelled "A" and "B", in EB's preset order.
+ */
+export function ebPrograms(presets: readonly EbPreset[]): ProgramDocInput[] {
+  const pairs = new Map<string, { workout: string; label: string }[]>();
+  for (const p of presets) {
+    const m = p.name.match(/^(.*\S)\s+([AB])$/);
+    if (!m) continue;
+    const slots = pairs.get(m[1]!) ?? [];
+    slots.push({ workout: slugify(p.name), label: m[2]! });
+    pairs.set(m[1]!, slots);
+  }
+  return [...pairs].map(([name, slots]) => ({ name, rhythm: SEED_RHYTHM, mode: "loop", slots: slots.sort((a, b) => a.label.localeCompare(b.label)) }));
+}
+
 export type SeedReport = {
   exercises: { inserted: number; existing: number };
   workouts: { published: string[]; existing: string[]; failed: { id: string; reason: string }[]; missingExercises: Record<string, string[]> };
+  programs: { created: string[]; existing: string[]; failed: { id: string; reason: string }[] };
 };
 
 export async function seed(db: D1Database, user: string, now: string = new Date().toISOString()): Promise<SeedReport> {
@@ -75,6 +101,7 @@ export async function seed(db: D1Database, user: string, now: string = new Date(
   const report: SeedReport = {
     exercises: { inserted: inserted.length, existing: rows.length - inserted.length },
     workouts: { published: [], existing: [], failed: [], missingExercises: {} },
+    programs: { created: [], existing: [], failed: [] },
   };
   for (const preset of EB_PRESETS) {
     const id = slugify(preset.name);
@@ -94,6 +121,17 @@ export async function seed(db: D1Database, user: string, now: string = new Date(
     const published = await store.publish(view.id, view.version);
     if (published.ok) report.workouts.published.push(view.id);
     else report.workouts.failed.push({ id: view.id, reason: JSON.stringify(published) });
+  }
+  const programs = programStore(db, { user, via: "seed" }, () => knownWorkoutIds(db));
+  for (const input of ebPrograms(EB_PRESETS)) {
+    const id = slugify(input.name);
+    if (await programs.get(id)) {
+      report.programs.existing.push(id);
+      continue;
+    }
+    const created = await programs.create(input);
+    if (created.ok) report.programs.created.push(created.view.id);
+    else report.programs.failed.push({ id, reason: JSON.stringify(created) });
   }
   return report;
 }

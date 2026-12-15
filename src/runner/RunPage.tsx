@@ -1,13 +1,15 @@
 /**
- * The runner: plays a published revision with the shared compileProgram + player. The player is a pure wall-clock
+ * The runner: plays a published revision with the shared compileTimeline + player. The player is a pure wall-clock
  * state machine (shared/runner/player.ts); this file feeds it events (a 200ms tick, taps, buttons), plays the cues it
  * returns and renders `view()`. It knows segments, never block kinds.
  */
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { exerciseLabel, type Library } from "../../shared/exercise";
-import { compileProgram } from "../../shared/runner/compile";
+import type { ProgramTag } from "../../shared/program/doc";
+import { slotLabel, tagFor } from "../../shared/program/progress";
+import { compileTimeline } from "../../shared/runner/compile";
 import { type PlayerEvent, type PlayerState, start, step, view } from "../../shared/runner/player";
-import type { Line, Program, Segment } from "../../shared/runner/program";
+import type { Line, Timeline, Segment } from "../../shared/runner/timeline";
 import { formatTarget } from "../../shared/target";
 import { readySeconds } from "../lib/runPrefs";
 import { ChainBars } from "../components/ChainBars";
@@ -15,7 +17,7 @@ import { Cue, ShortsLink } from "../components/ExerciseHint";
 import { api } from "../lib/api";
 import { clock } from "../lib/format";
 import { Link, navigate } from "../lib/router";
-import type { PublishedWorkout, Snapshot } from "../store/snapshot";
+import { board, loadSnapshot, type PublishedWorkout, recordRun, type Snapshot, snapshot } from "../store/snapshot";
 import type { WorkoutDoc } from "../../shared/workout/doc";
 import { DEMO_LIBRARY, demoById, demoDoc } from "../../shared/workout/demos";
 import { signal, unlockAudio } from "./audio";
@@ -24,8 +26,62 @@ import { useWakeLock } from "./wakeLock";
 
 type EventType = PlayerEvent["type"];
 
-export function RunPage({ id, data }: { id: string; data: Snapshot }) {
-  const workout = data.workouts.find((w) => w.id === id);
+/** The program slot a run counts toward, with what the finish screen's chip says. */
+type Counted = { tag: ProgramTag; program: string; slot: string };
+
+/** A tag as the finish screen shows it, or null when the snapshot does not have that program slot. */
+function resolve(data: Snapshot, tag: ProgramTag): Counted | null {
+  const program = data.programs.find((p) => p.id === tag.programId);
+  const slot = program?.doc.slots.find((s) => s.id === tag.slotId);
+  return program && slot ? { tag, program: program.doc.name, slot: slotLabel(program.doc, slot) } : null;
+}
+
+/**
+ * Which slot this run fills. Started from a program (`from`): that slot, while it still plays this workout; never
+ * another program's (a run started from program X must not count toward Y). "unknown": the snapshot does not have that
+ * program slot (it is older than the link). Started from the workout list: the one program whose next slot is this
+ * workout, if exactly one (tagFor). The finish screen shows the answer as a chip the user can remove.
+ */
+function countedFor(data: Snapshot, workoutId: string, from: ProgramTag | null): Counted | null | "unknown" {
+  if (!from) {
+    const tag = tagFor(workoutId, board(data));
+    return tag && resolve(data, tag);
+  }
+  const counted = resolve(data, from);
+  if (!counted) return "unknown";
+  const slot = data.programs.find((p) => p.id === from.programId)!.doc.slots.find((s) => s.id === from.slotId)!;
+  return slot.workout === workoutId ? counted : null;
+}
+
+export function RunPage({ id, data, from }: { id: string; data: Snapshot; from: ProgramTag | null }) {
+  // Frozen once the workout is known (at mount, or after the reload below if only that brings it): a later refresh (a
+  // publish elsewhere, an archive) must not change the doc being played, the revision Done records, or unmount the
+  // runner. The timeline compiles from these once.
+  const frozen = useRef<{ workout: PublishedWorkout; library: Snapshot["library"] } | null>(null);
+  if (!frozen.current) {
+    const w = data.workouts.find((x) => x.id === id);
+    if (w) frozen.current = { workout: w, library: data.library };
+  }
+  const workout = frozen.current?.workout;
+  const library = frozen.current?.library ?? data.library;
+  // Decided once when the run opens: finishing it must not move what it counts toward. An unknown program slot reloads
+  // the snapshot once and resolves again; still unknown, the run is recorded untagged.
+  const [resolved, setResolved] = useState(() => countedFor(data, id, from));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, for the slot the run opened with.
+  useEffect(() => {
+    if (resolved !== "unknown") return;
+    let on = true;
+    // loadSnapshot settles with the newest load, so this resolves against the latest state even if another load won.
+    void loadSnapshot().then(() => {
+      const s = snapshot.get();
+      const again = s.status === "ready" ? countedFor(s.data, id, from) : null;
+      if (on) setResolved(again === "unknown" ? null : again);
+    });
+    return () => {
+      on = false;
+    };
+  }, []);
+  const counted = resolved === "unknown" ? null : resolved;
   if (!workout) {
     return (
       <main className="page">
@@ -35,16 +91,19 @@ export function RunPage({ id, data }: { id: string; data: Snapshot }) {
       </main>
     );
   }
-  const back = `/workouts/${encodeURIComponent(workout.id)}`;
+  const fromProgram = counted && from && counted.tag.programId === from.programId ? counted : null;
+  const back = fromProgram
+    ? { href: `/programs/${encodeURIComponent(fromProgram.tag.programId)}`, label: fromProgram.program }
+    : { href: `/workouts/${encodeURIComponent(workout.id)}`, label: workout.doc.name };
   return (
     <Runner
       source={{
         doc: workout.doc,
-        lib: data.library,
-        back: { href: back, label: workout.doc.name },
+        lib: library,
+        back,
         confirmLeave: true,
         banner: null,
-        finish: (early) => <Finish workout={workout} early={early} />,
+        finish: (early) => <Finish workout={workout} early={early} counted={counted} />,
       }}
     />
   );
@@ -88,7 +147,7 @@ function Runner({ source }: { source: RunSource }) {
   const { doc, lib } = source;
   // Captured once: a live setting would change segment indices under a running player.
   const [ready] = useState(() => readySeconds.get());
-  const program = useMemo(() => compileProgram(doc, lib, ready), [doc, lib, ready]);
+  const timeline = useMemo(() => compileTimeline(doc, lib, ready), [doc, lib, ready]);
   const [player, setPlayer] = useState<PlayerState | null>(null);
   const [ended, setEnded] = useState(false);
   const [menu, setMenu] = useState(false);
@@ -104,15 +163,15 @@ function Runner({ source }: { source: RunSource }) {
     (type: EventType, shown?: number): void => {
       if (!ref.current) return;
       const t = Date.now();
-      const caught = step(program, ref.current, { type: "tick", now: t });
-      const r = type === "tick" || caught.state.index !== shown ? caught : step(program, caught.state, { type, now: t } as PlayerEvent);
+      const caught = step(timeline, ref.current, { type: "tick", now: t });
+      const r = type === "tick" || caught.state.index !== shown ? caught : step(timeline, caught.state, { type, now: t } as PlayerEvent);
       ref.current = r.state;
       for (const c of [...(r === caught ? [] : caught.cues), ...r.cues]) signal(c.sound);
       if (r.tapped) signal("tap");
       setPlayer(r.state);
       setNow(t);
     },
-    [program],
+    [timeline],
   );
 
   const running = player !== null && !player.finished && !ended;
@@ -125,23 +184,23 @@ function Runner({ source }: { source: RunSource }) {
 
   const begin = (): void => {
     unlockAudio();
-    const s = start(program, Date.now());
+    const s = start(timeline, Date.now());
     ref.current = s;
     setPlayer(s);
     setNow(Date.now());
   };
 
-  if (player === null) return <Overview source={source} program={program} onStart={begin} />;
+  if (player === null) return <Overview source={source} timeline={timeline} onStart={begin} />;
   if (player.finished || ended) return source.finish(!player.finished);
 
-  const v = view(program, player, now);
+  const v = view(timeline, player, now);
   const seg = v.current!;
-  const block = program.blocks[v.blockIndex]!;
+  const block = timeline.blocks[v.blockIndex]!;
   const paused = player.runningSince === null && !v.waitingForTap;
   const rounds = player.rounds[player.index] ?? 0;
   const main = mainAction(seg, paused, v.waitingForTap);
-  const nextWork = program.segments.slice(player.index + 1).find((s) => s.role === "work");
-  const inBlock = program.segments.slice(block.firstSegment, block.firstSegment + block.segmentCount);
+  const nextWork = timeline.segments.slice(player.index + 1).find((s) => s.role === "work");
+  const inBlock = timeline.segments.slice(block.firstSegment, block.firstSegment + block.segmentCount);
   const here = player.index - block.firstSegment;
   // A rest has the heading "Rest"; the position line names the set it sits in: the next work of the block, else the last.
   const position = seg.role === "work" ? seg.heading : (inBlock.slice(here + 1).find((s) => s.role === "work") ?? inBlock.slice(0, here).findLast((s) => s.role === "work"))?.heading;
@@ -190,8 +249,8 @@ function Runner({ source }: { source: RunSource }) {
           </div>
         )}
       </div>
-      <ol className="run-blocks" aria-label={`Block ${v.blockIndex + 1} of ${program.blocks.length}`}>
-        {program.blocks.map((b, k) => (
+      <ol className="run-blocks" aria-label={`Block ${v.blockIndex + 1} of ${timeline.blocks.length}`}>
+        {timeline.blocks.map((b, k) => (
           <li
             key={b.blockId}
             className={k < v.blockIndex ? "done" : k === v.blockIndex ? "now" : undefined}
@@ -201,7 +260,7 @@ function Runner({ source }: { source: RunSource }) {
       </ol>
       <div className="run-pos">
         <span className="run-pos-block">
-          {block.title} <span className="muted">· block {v.blockIndex + 1}/{program.blocks.length}</span>
+          {block.title} <span className="muted">· block {v.blockIndex + 1}/{timeline.blocks.length}</span>
         </span>
         {position && <span className="run-pos-step">{position}</span>}
       </div>
@@ -351,7 +410,7 @@ function RunLine({ line, lib, seg, seconds }: { line: Line; lib: Library; seg: S
   );
 }
 
-function Overview({ source, program, onStart }: { source: RunSource; program: Program; onStart: () => void }) {
+function Overview({ source, timeline, onStart }: { source: RunSource; timeline: Timeline; onStart: () => void }) {
   const { doc, lib } = source;
   return (
     <main className="page">
@@ -361,8 +420,8 @@ function Overview({ source, program, onStart }: { source: RunSource; program: Pr
       {source.banner && <Banner text={source.banner} />}
       <h1>{doc.name}</h1>
       <ol className="blocks compact">
-        {program.blocks.map((b) => {
-          const ids = [...new Set(program.segments.slice(b.firstSegment, b.firstSegment + b.segmentCount).flatMap((s) => s.lines.map((l) => l.exercise)))];
+        {timeline.blocks.map((b) => {
+          const ids = [...new Set(timeline.segments.slice(b.firstSegment, b.firstSegment + b.segmentCount).flatMap((s) => s.lines.map((l) => l.exercise)))];
           return (
             <li key={b.blockId} className="block">
               <strong>{b.title}</strong> <span className="small muted">{b.heading}</span>
@@ -406,22 +465,44 @@ function DemoFinish({ name, back }: { name: string; back: string }) {
   );
 }
 
-type SaveState = { status: "idle" } | { status: "saving" } | { status: "saved"; duplicate: boolean } | { status: "error"; message: string };
+/** `sent`: the program slot the saved session was sent with (the chip's state at Mark done, not now). */
+type SaveState = { status: "idle" } | { status: "saving" } | { status: "saved"; duplicate: boolean; sent: Counted | null } | { status: "error"; message: string };
 
-/** One "mark done" per run: the session id and finish time are minted once, so a retry is the same session (server dedupes). */
-function Finish({ workout, early }: { workout: PublishedWorkout; early: boolean }) {
+/**
+ * One "mark done" per run: the session id and finish time are minted once, so a retry is the same session (server dedupes).
+ * `counted`: the program slot the run fills, shown as a removable chip; it rides along as the session's tag.
+ */
+function Finish({ workout, early, counted }: { workout: PublishedWorkout; early: boolean; counted: Counted | null }) {
   const [session] = useState(() => ({ id: crypto.randomUUID(), finishedAt: new Date().toISOString() }));
   const [comment, setComment] = useState("");
   const [save, setSave] = useState<SaveState>({ status: "idle" });
+  // null until the user toggles the chip: until then it follows `counted`, which may arrive late (RunPage's reload).
+  const [choice, setCounts] = useState<boolean | null>(null);
+  const counts = choice ?? counted !== null;
   const markDone = async (): Promise<void> => {
+    const sent = counts ? counted : null;
+    const tag = sent?.tag;
     setSave({ status: "saving" });
     try {
       const trimmed = comment.trim();
       const res = await api("/sessions", {
         method: "POST",
-        json: { id: session.id, workoutId: workout.id, revisionId: workout.revisionId, finishedAt: session.finishedAt, ...(trimmed ? { comment: trimmed } : {}) },
+        json: {
+          id: session.id,
+          workoutId: workout.id,
+          revisionId: workout.revisionId,
+          finishedAt: session.finishedAt,
+          ...(trimmed ? { comment: trimmed } : {}),
+          ...(tag ? { program: tag } : {}),
+        },
       });
-      setSave({ status: "saved", duplicate: res.status === 200 });
+      const duplicate = res.status === 200;
+      // A new session counts for "next" at once, and in every later snapshot (store/snapshot.ts recorded runs). A
+      // duplicate was stored by an earlier try, maybe with another tag (the chip was toggled since): what counts is what
+      // the server has, so reload instead of guessing.
+      if (duplicate) void loadSnapshot();
+      else if (tag) recordRun({ sessionId: session.id, programId: tag.programId, slotId: tag.slotId, finishedAt: session.finishedAt });
+      setSave({ status: "saved", duplicate, sent });
     } catch (e) {
       setSave({ status: "error", message: e instanceof Error ? e.message : String(e) });
     }
@@ -433,12 +514,35 @@ function Finish({ workout, early }: { workout: PublishedWorkout; early: boolean 
       {save.status === "saved" ? (
         <>
           <p className="saved">✓ Marked done{save.duplicate ? " (already saved)" : ""}.</p>
-          <Link href="/" className="button primary wide big">
-            Back to workouts
+          {save.sent && !save.duplicate && (
+            <p className="small muted">
+              Counted toward {save.sent.program} · {save.sent.slot}.
+            </p>
+          )}
+          <Link href={save.sent ? "/programs" : "/"} className="button primary wide big">
+            {save.sent ? "Back to programs" : "Back to workouts"}
           </Link>
         </>
       ) : (
         <>
+          {counted &&
+            (counts ? (
+              <p className="counts-chip">
+                <span>
+                  Counts toward <strong>{counted.program}</strong> · {counted.slot}
+                </span>
+                <button type="button" className="ghost icon" aria-label={`Don't count toward ${counted.program}`} disabled={save.status === "saving"} onClick={() => setCounts(false)}>
+                  ×
+                </button>
+              </p>
+            ) : (
+              <p className="small muted">
+                Not counted toward a program.{" "}
+                <button type="button" className="link" disabled={save.status === "saving"} onClick={() => setCounts(true)}>
+                  Count toward {counted.program}
+                </button>
+              </p>
+            ))}
           <label className="field">
             <span className="small muted">Comment (optional)</span>
             <textarea rows={3} maxLength={2000} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="How did it go?" />
