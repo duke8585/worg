@@ -6,10 +6,13 @@
  * A drop is reported as (list, index in that list without the dragged row): exactly the `to` of moveBlock and the
  * `at` of moveItem, which insert after removing.
  */
-import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from "react";
 import { dropIndex, type ListGeometry, listAt } from "./dropGeometry";
 
 export type DragState = { id: string; dy: number; list: string; index: number } | null;
+
+/** The style that makes the dragged row follow the pointer. */
+export const lift = (dragging: boolean, dy: number): CSSProperties | undefined => (dragging ? { transform: `translateY(${dy}px)` } : undefined);
 
 /**
  * `group` names the lists to measure: elements with `data-sort-list="<group>:<key>"` holding rows with `data-sort-id`.

@@ -3,11 +3,12 @@
  * add/fill buttons. Kind-specific fields and prescriptions come from KIND_EDITORS; everything else here is kind-blind
  * and dispatches the structural ops of shared/workout/ops.ts.
  */
-import { type CSSProperties, useState } from "react";
+import { useState } from "react";
 import { exerciseLabel, type Library } from "../../shared/exercise";
 import { type Block, blockFacets, kindLabel, PALETTE } from "../../shared/kinds/registry";
 import type { EditOp } from "../../shared/workout/ops";
-import type { DragState } from "./drag";
+import { type DragState, lift } from "./drag";
+import { Grip } from "./Grip";
 import { Cue, ShortsLink } from "../components/ExerciseHint";
 import { TextField } from "./fields";
 import { editorFor } from "./kindEditors";
@@ -25,24 +26,6 @@ const MAX_ITEMS = 20;
 export function blockName(b: Block): string {
   return b.title?.trim() || kindLabel(b.kind);
 }
-
-function Grip(props: Record<string, unknown> & { label: string }) {
-  const { label, ...rest } = props;
-  return (
-    <button type="button" className="grip ghost" aria-label={label} title="Drag to reorder" {...rest}>
-      <svg viewBox="0 0 12 20" aria-hidden="true">
-        {[4, 10, 16].map((y) => (
-          <g key={y}>
-            <circle cx="3.5" cy={y} r="1.6" />
-            <circle cx="8.5" cy={y} r="1.6" />
-          </g>
-        ))}
-      </svg>
-    </button>
-  );
-}
-
-const lift = (dragging: boolean, dy: number): CSSProperties | undefined => (dragging ? { transform: `translateY(${dy}px)` } : undefined);
 
 export function BlockCard({
   block,
