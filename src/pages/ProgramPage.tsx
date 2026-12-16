@@ -15,7 +15,7 @@ import { TextField } from "../builder/fields";
 import { programRows, programDrop } from "../builder/programRows";
 import { Grip } from "../builder/Grip";
 import { programApi } from "../builder/programApi";
-import { nextSectionTitle, repeatedWeekSize } from "../../shared/program/ops";
+import { type ProgramOp, nextSectionTitle, repeatedWeekSize } from "../../shared/program/ops";
 import { useProgramEdit } from "../builder/useProgramEdit";
 import { ConfirmAction } from "../components/ConfirmAction";
 import { Markdown } from "../components/Markdown";
@@ -23,7 +23,8 @@ import { NextLine, PlanChanges, SkippedNote, slotChanges, StartLink } from "../c
 import { NoticeBanner, ReloadButton, SavePill, statusOf } from "../components/SaveStatus";
 import { isNewerDoc } from "../lib/api";
 import { daysAgo } from "../lib/format";
-import { Link } from "../lib/router";
+import { RemoveButton } from "../components/RemoveButton";
+import { Link, navigate } from "../lib/router";
 import { knownWorkouts, type ProgramRow, type Snapshot } from "../store/snapshot";
 
 export function ProgramPage({ id, data }: { id: string; data: Snapshot }) {
@@ -63,8 +64,13 @@ export function ProgramPage({ id, data }: { id: string; data: Snapshot }) {
     );
   }
   const inspect = new URLSearchParams(location.search).get("inspect");
-  if (inspect) return <WorkoutInspector data={data} program={program.doc} id={inspect} />;
-  return <Editor key={program.id} program={program} data={data} />;
+  return <>
+    <Editor key={program.id} program={program} data={data} />
+    {inspect && <WorkoutInspector data={data} program={program.doc} id={inspect} close={() => {
+      if (history.state?.overlay) history.back();
+      else navigate(location.pathname, { replace: true, overlay: true });
+    }} />}
+  </>;
 }
 
 function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot }) {
@@ -93,9 +99,12 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
     const warning = ran ? " Your runs of this slot stay in history but stop counting toward progress." : "";
     return `Remove ${placeLabel(doc, slot)} · ${name(slot.workout)} from ${doc.name}?${headingLoss(slot)}${warning}`;
   };
-  const headingMayGo = (slot: Slot) => {
-    const loss = headingLoss(slot);
-    return !loss || confirm(`Move this workout?${loss}`);
+  const [pendingAction, setPendingAction] = useState<{ slotId: string; warning: string; ops: ProgramOp[]; source: typeof doc } | null>(null);
+  const requestChange = (slot: Slot, ops: ProgramOp[], warning = headingLoss(slot)) => {
+    if (!warning) return dispatch(ops);
+    setOpen(slot.id);
+    setPendingAction({ slotId: slot.id, warning, ops, source: doc });
+    requestAnimationFrame(() => document.getElementById("confirm-slot-change")?.focus());
   };
   const destinations = () => doc.slots.map((slot, n) => (
     <option key={slot.id} value={slot.id} disabled={starts.has(slot.id)}>
@@ -109,7 +118,7 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
     if (!ops) return;
     if (!ops.length) return;
     const slot = doc.slots.find(s => s.id === id);
-    if (slot && !headingMayGo(slot)) return;
+    if (slot && headingLoss(slot)) return requestChange(slot, ops);
     setOpen(null);
     dispatch(ops);
   });
@@ -124,7 +133,7 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
    */
   const moveUp = (slot: Slot, n: number): void => {
     if (starts.has(slot.id)) {
-      if (headingMayGo(slot)) dispatch([{ op: "moveSlot", slotId: slot.id, to: n, head: false }]);
+      requestChange(slot, [{ op: "moveSlot", slotId: slot.id, to: n, head: false }]);
       return;
     }
     const above = doc.slots[n - 1];
@@ -134,7 +143,7 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
     const below = doc.slots[n + 1];
     if (!below) return;
     if (starts.has(below.id)) {
-      if (headingMayGo(slot)) dispatch([{ op: "moveSlot", slotId: slot.id, to: n, head: true }]);
+      requestChange(slot, [{ op: "moveSlot", slotId: slot.id, to: n, head: true }]);
       return;
     }
     dispatch([{ op: "moveSlot", slotId: slot.id, to: n + 1 }]);
@@ -224,7 +233,7 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
                       {destinations()}
                     </select>
                   </label>
-                )} invalid={drag?.id === sid && !!invalidDrop} grip={<Grip label={`Drag ${section.title}`} {...handleProps(sid)} />} section={section} open={open === `sec:${slot.id}`} onToggle={() => setOpen(open === `sec:${slot.id}` ? null : `sec:${slot.id}`)} onPatch={(patch) => patchSection(slot.id, patch)} onRemove={() => confirm(`Remove the heading ${section.title}? Its workouts stay where they are.`) && setSections(sections.filter((s) => s.from !== slot.id))} /></li>] : [];
+                )} invalid={drag?.id === sid && !!invalidDrop} grip={<Grip label={`Drag ${section.title}`} {...handleProps(sid)} />} section={section} open={open === `sec:${slot.id}`} onToggle={() => setOpen(open === `sec:${slot.id}` ? null : `sec:${slot.id}`)} onPatch={(patch) => patchSection(slot.id, patch)} onRemove={() => setSections(sections.filter((s) => s.from !== slot.id))} /></li>] : [];
               const why = skipReason(data.availability, slot.workout);
               const isNext = next.state === "next" && next.slot.id === slot.id;
               const run = data.workouts.find((w) => w.id === slot.workout);
@@ -248,7 +257,7 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
                       {why && <span className="badge archived">{why}</span>}
                     </span>
                     <span className="slot-actions">
-                      <button type="button" className={`ghost icon${open === slot.id ? " on" : ""}`} aria-label="Edit slot" aria-expanded={open === slot.id} onClick={() => setOpen(open === slot.id ? null : slot.id)}>
+                      <button type="button" className={`ghost icon${open === slot.id ? " on" : ""}`} aria-label="Edit slot" aria-expanded={open === slot.id} onClick={() => { setPendingAction(null); setOpen(open === slot.id ? null : slot.id); }}>
                         ⋯
                       </button>
                     </span>
@@ -284,7 +293,7 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
                         onChange={(e) => {
                           const count = slot.overrides?.length ?? 0;
                           const ask = `This slot's ${count === 1 ? "change is" : `${count} changes are`} for ${name(slot.workout)} and will be removed. Change the workout?`;
-                          if (count === 0 || confirm(ask)) dispatch([{ op: "updateSlot", slotId: slot.id, workout: e.target.value }]);
+                          requestChange(slot, [{ op: "updateSlot", slotId: slot.id, workout: e.target.value }], count ? `${ask} New workout: ${name(e.target.value)}.` : "");
                         }}
                       >
                         {!run && <option value={slot.workout}>{name(slot.workout)}</option>}
@@ -295,6 +304,19 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
                         ))}
                       </select>
                       <p className="small muted">Changing the workout keeps everyone's place{slot.overrides ? " and removes this slot's changes" : ""}.</p>
+                      {pendingAction?.slotId === slot.id && pendingAction.source === doc && (
+                        <div className="confirm">
+                          <p>{pendingAction.warning}</p>
+                          <div className="confirm-row">
+                            <button type="button" className="danger" onClick={() => {
+                              dispatch(pendingAction.ops);
+                              setPendingAction(null);
+                              setOpen(null);
+                            }}>Confirm</button>
+                            <button type="button" id="confirm-slot-change" onClick={() => setPendingAction(null)}>Cancel</button>
+                          </div>
+                        </div>
+                      )}
                       <div className="slot-move">
                         <button type="button" aria-label="Move up" disabled={n === 0} onClick={() => moveUp(slot, n)}>
                           ↑<span>Move up</span>
@@ -306,19 +328,18 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
                           <button
                             type="button"
                             className="ghost icon"
-                            title="View workout JSON in a new tab"
-                            aria-label={`View ${name(slot.workout)} JSON in a new tab`}
+                            title="View workout JSON"
+                            aria-label={`View ${name(slot.workout)} JSON`}
                             disabled={!settled}
-                            onClick={() => window.open(`/programs/${encodeURIComponent(program.id)}?inspect=${slot.id}`, "_blank", "noopener")}
+                            onClick={() => navigate(`/programs/${encodeURIComponent(program.id)}?inspect=${slot.id}`, { overlay: true })}
                           >
                             {"{ }"}
                           </button>
                         )}
-                        <ConfirmAction
-                          label="Remove"
-                          prompt={removalPrompt(slot)}
-                          confirm="Confirm removal"
-                          onConfirm={async () => {
+                        <RemoveButton
+                          label={`Remove ${name(slot.workout)} from program`}
+                          warning={removalPrompt(slot)}
+                          remove={() => {
                             setOpen(null);
                             dispatch([{ op: "removeSlot", slotId: slot.id }]);
                           }}
@@ -383,14 +404,12 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
             </button>
           )}
           {weekSize !== undefined && (
-            <button type="button" disabled={!settled} onClick={() => {
-              if (confirm(`Keep the first ${weekSize} workout(s), remove the other ${doc.slots.length - weekSize} slots and clear all week headings? Runs stay in history but removed slots no longer count toward progress.`)) {
+            <ConfirmAction label="Undo repeat" disabled={!settled}
+              prompt={`Keep the first ${weekSize} workout(s), remove the other ${doc.slots.length - weekSize} slots and clear all week headings? Runs stay in history but removed slots no longer count toward progress.`}
+              confirm="Confirm" onConfirm={async () => {
                 setOpen(null);
                 dispatch([{ op: "undoRepeat" }]);
-              }
-            }}>
-              Undo repeat
-            </button>
+              }} />
           )}
         </form>
 
@@ -472,9 +491,7 @@ function SectionHead({ move, invalid, grip, section, open, onToggle, onPatch, on
             maxLength={200}
             onCommit={(note) => onPatch({ note: note.trim() === "" ? null : note })}
           />
-          <button type="button" className="danger-ghost" onClick={onRemove}>
-            Remove heading
-          </button>
+          <RemoveButton label={`Remove ${section.title} heading`} warning={`Remove “${section.title}”${section.note ? " and its note" : ""}? Workouts stay in place.`} remove={onRemove} />
         </div>
       )}
     </>
