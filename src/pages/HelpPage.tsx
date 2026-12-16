@@ -72,13 +72,12 @@ function Plans() {
       <p>A workout in a program can carry a short note ("go heavy this week"). It shows under the workout on the program page and before you start it. It is only text; nothing is calculated from it.</p>
       <h3>Program changes</h3>
       <p>
-        A workout in a program can change some numbers of its workout for that one run, without copying the workout: "week 2: Jefferson curl 12 kg, burpees as usual". Claude writes these
-        changes for you (ask it through the MCP connection); the program page lists them under the workout, and the × removes one.
+        A workout in a program can change some numbers of its workout for that one run, without copying the workout: "week 2: Jefferson curl 12 kg, burpees as usual". Use MCP to add, edit or remove these changes. The program page lists them under the workout.
+        To inspect the workout with changes applied, open its ⋯ menu and select <code>{"{ }"}</code>. The JSON opens in a separate tab you can close.
       </p>
       <p>
         Changes are applied to the workout as it is now, every time you run it. If the workout was edited since and a change no longer fits (the exercise was removed or swapped, the block
-        works differently now), that change is skipped and flagged <strong>Not applied</strong>, with the reason. The rest of the changes still apply. Ask Claude to fix it, or
-        remove it. Picking another workout for a slot removes its changes, because they were written for the old one.
+        works differently now), that change is skipped and flagged <strong>Not applied</strong>, with the reason. The rest of the changes still apply. Use MCP to fix or remove it. Picking another workout for a slot removes its changes, because they were written for the old one.
       </p>
       <p>
         <strong>Start from the program to get the changes.</strong> The Start button on a program (or the program page) runs the workout with its changes; the screen before Start lists them. A

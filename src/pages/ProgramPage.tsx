@@ -4,11 +4,11 @@
  * An archived program is not in the snapshot: it is fetched and shown with Restore, read-only. Start waits until every
  * edit is saved: the runner checks its slot against the confirmed program, so an unsaved slot would lose its tag.
  * Plans: slots are grouped under their section headings (not sort rows: dragging moves slots only), each slot shows its
- * note and its program changes (overrides, authored through MCP) checked against the run list's workout; a change can be
- * removed here but not written.
+ * note and its program changes (overrides, authored through MCP) checked against the run list's workout; changes are read-only here.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MAX_SLOTS, type Section, type Slot } from "../../shared/program/doc";
+import { applyOverrides } from "../../shared/program/overrides";
 import { nextUp, placeLabel, skipReason, slotInSection, workoutName } from "../../shared/program/progress";
 import { lift, useSortDrag } from "../builder/drag";
 import { TextField } from "../builder/fields";
@@ -24,6 +24,16 @@ import { isNewerDoc } from "../lib/api";
 import { daysAgo } from "../lib/format";
 import { Link } from "../lib/router";
 import { knownWorkouts, type ProgramRow, type Snapshot } from "../store/snapshot";
+
+function openWorkoutJson(data: Snapshot, slot: Slot, workout: Snapshot["workouts"][number]): void {
+  const { doc, results } = applyOverrides(workout.doc, slot.overrides ?? [], data.library);
+  const ids = new Set(doc.blocks.flatMap((block) => block.items.map((item) => item.exercise)));
+  const exercises = Array.from(ids, (id) => data.library.get(id));
+  const payload = { slot, workout: doc, exercises, changes: results };
+  const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
+  window.open(url, "_blank", "noopener");
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
 
 export function ProgramPage({ id, data }: { id: string; data: Snapshot }) {
   const live = data.programs.find((p) => p.id === id);
@@ -203,6 +213,7 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
       {/* Read-only while archived, and while archive or restore runs. */}
       <fieldset className="edit-area" disabled={archived || busy !== null}>
         <h2>Rotation</h2>
+        {hasChanges && <p className="small muted">Workout overrides are read-only here. Use MCP to add, edit or remove them.</p>}
         {doc.slots.length === 0 ? (
           <p className="muted small">No workouts yet.</p>
         ) : (
@@ -242,13 +253,7 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
                   {(slot.note || changes.length > 0) && (
                     <div className="slot-plan">
                       {slot.note && <p className="small muted slot-note">{slot.note}</p>}
-                      <PlanChanges
-                        results={changes}
-                        onRemove={(k) => {
-                          const rest = (slot.overrides ?? []).filter((_, i) => i !== k);
-                          if (confirm(`Remove this change from ${placeLabel(doc, slot)}? ${changes[k]?.describe ?? ""}`)) dispatch([{ op: "updateSlot", slotId: slot.id, overrides: rest }]);
-                        }}
-                      />
+                      <PlanChanges results={changes} />
                     </div>
                   )}
                   {open === slot.id && (
@@ -300,6 +305,17 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
                           Start a week/section here
                         </button>
                       )}
+                      {run && (
+                        <button
+                          type="button"
+                          className="ghost icon"
+                          title="View workout JSON in a new tab"
+                          aria-label={`View ${name(slot.workout)} JSON in a new tab`}
+                          onClick={() => openWorkoutJson(data, slot, run)}
+                        >
+                          {"{ }"}
+                        </button>
+                      )}
                       <button type="button" className="danger-ghost" onClick={() => remove(slot)}>
                         Remove from program
                       </button>
@@ -310,7 +326,6 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
             })}
           </ol>
         )}
-        {hasChanges && <p className="small muted">Changes to a workout's numbers for one slot (like 12 kg in week 2) come from Claude through MCP. Here you see them and can remove them.</p>}
         <form
           className="new-row add-slot"
           onSubmit={(e) => {
