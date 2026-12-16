@@ -19,9 +19,9 @@ export function slotChanges(data: Snapshot, slot: Slot): OverrideResult[] {
 
 /**
  * The slot's program changes, one line each: applied ones as their describe line, not-applied ones flagged with the
- * reason. `onRemove` adds a remove button per line (the program page); the runner shows them read-only.
+ * reason. Overrides are managed through MCP.
  */
-export function PlanChanges({ results, onRemove }: { results: readonly OverrideResult[]; onRemove?: (index: number) => void }) {
+export function PlanChanges({ results }: { results: readonly OverrideResult[] }) {
   if (results.length === 0) return null;
   return (
     <ul className="plan-changes small">
@@ -32,11 +32,6 @@ export function PlanChanges({ results, onRemove }: { results: readonly OverrideR
             {r.describe}
             {!r.ok && <span className="stale-reason"> Not applied: {r.reason}.</span>}
           </span>
-          {onRemove && (
-            <button type="button" className="ghost icon" aria-label={`Remove change: ${r.describe}`} onClick={() => onRemove(k)}>
-              ×
-            </button>
-          )}
         </li>
       ))}
     </ul>

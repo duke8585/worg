@@ -2529,7 +2529,8 @@ fieldset.chips {
   position: relative;
   padding: 0.35rem 0.4rem 0.35rem 0.25rem;
 }
-/* Beats .slot-row.is-next, whose inset bar would replace the lift shadow. */
+/* Beats .slot-row.is-open, whose inset bar would replace the lift shadow. */
+.slots .section-head.dragging,
 .slots .slot-row.dragging {
   z-index: 5;
   background: var(--surface);
@@ -2537,7 +2538,7 @@ fieldset.chips {
   box-shadow: var(--shadow-md), 0 0 0 2px var(--accent);
   opacity: 0.96;
 }
-.slot-row.drop-before::before,
+.slots .drop-before::before,
 .rows.slots.drop-end::after {
   content: "";
   display: block;
@@ -2549,18 +2550,46 @@ fieldset.chips {
   background: var(--accent);
   box-shadow: 0 0 0 3px var(--ring);
 }
-.slot-row.drop-before::before {
+.slots .drop-before::before {
   position: absolute;
   left: 0;
   right: 0;
   top: -2px;
 }
+.slots .slot-row.is-open:not(.dragging) {
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.slot-row.is-open .slot-edit {
+  container-type: inline-size;
+}
 .slot-move {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 0.5rem;
 }
-.slot-row.is-next {
-  box-shadow: inset 3px 0 0 var(--accent);
+.slot-move > button {
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 0.75rem;
+}
+.slot-move > .danger-ghost {
+  margin-left: auto;
+}
+.slot-move > .confirm {
+  flex: 1 0 100%;
+}
+@container (max-width: 27rem) {
+  .slot-move > button[aria-label] span {
+    display: none;
+  }
+  .slot-move > button {
+    padding-inline: 0.5rem;
+  }
+  .slot-move {
+    gap: 0.25rem;
+  }
 }
 .slot-row.is-blocked .slot-name {
   opacity: 0.7;
@@ -2603,17 +2632,13 @@ fieldset.chips {
   gap: 0.25rem;
   padding: 0 0.5rem 0.75rem 0.65rem;
 }
-.slot-edit .danger-ghost {
+.slot-edit > .danger-ghost {
   justify-self: start;
   margin-top: 0.5rem;
 }
-.slot-edit .start-section {
-  justify-self: start;
-  margin-top: 0.5rem;
-}
-/* A section heading (week) inside the slot list: not a sort row, so drag geometry skips it. */
 .slots .section-head {
-  padding: 0.5rem 0.4rem 0.35rem 0.75rem;
+  position: relative;
+  padding: 0.5rem 0.4rem 0.35rem 0.25rem;
   background: var(--accent-soft);
 }
 .section-main {
@@ -2653,14 +2678,6 @@ fieldset.chips {
 .plan-changes li.stale {
   color: var(--warn);
 }
-/* Same tap size as the other icon buttons, though the line around it is small type. */
-.plan-changes .icon {
-  flex: none;
-  min-width: 2.75rem;
-  min-height: 2.75rem;
-  padding: 0.25rem;
-  font-size: 1.1rem;
-}
 .run-plan {
   display: grid;
   gap: 0.2rem;
@@ -2698,3 +2715,34 @@ fieldset.chips {
   min-height: 2.25rem;
   min-width: 2.25rem;
 }
+
+.add-slot, .inspect-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.add-slot > select {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.divider-picker {
+  flex: 1 0 100%;
+  min-width: 0;
+  order: 1;
+}
+.divider-picker select {
+  width: 100%;
+}
+.workout-inspector pre {
+  padding: 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--surface);
+  border-radius: var(--radius);
+}
+.workout-inspector pre span {
+  display: block;
+  padding: 0.25rem;
+}
+.diff-old { background: rgb(230 60 60 / 16%); }
+.diff-new { background: rgb(30 180 100 / 18%); }

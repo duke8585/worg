@@ -106,6 +106,22 @@ describe("program plan ops", () => {
     expect(placeLabel(r.doc, r.doc.slots[2]!)).toBe("Week 2 · A");
   });
 
+  it("undoes a large repeat after reload without reusing ids or losing week one notes", () => {
+    const base = edit(build(Array(10).fill("a")), { op: "updateSlot", slotId: "s1", note: "keep" });
+    const plan = edit(base, { op: "repeatAsWeeks", times: 12, title: "Week" });
+    const restored = edit(ProgramDocSchema.parse(JSON.parse(JSON.stringify(plan))), { op: "undoRepeat" });
+    expect(restored).toEqual({ ...base, slotSeq: 120 });
+    expect(edit(restored, { op: "addSlots", slots: ["b"] }).slots.at(-1)?.id).toBe("s121");
+  });
+
+  it("refuses to remove edited copies or annotated headings", () => {
+    const plan = edit(build(["a"]), { op: "repeatAsWeeks", times: 2, title: "Week" });
+    for (const change of [{ note: "keep" }, { workout: "b" }, { label: "B" }]) {
+      expect(rejected(edit(plan, { op: "updateSlot", slotId: "s2", ...change }), { op: "undoRepeat" })).toContain("Cannot undo");
+    }
+    expect(rejected({ ...plan, sections: plan.sections!.map(s => ({ ...s, note: "keep" })) }, { op: "undoRepeat" })).toContain("Cannot undo");
+  });
+
   it("repeatAsWeeks is rejected with sections, without slots, past MAX_SLOTS, and outside 2..12", () => {
     const doc = build(["a", "b"]);
     expect(rejected(edit(doc, { op: "repeatAsWeeks", times: 2, title: "Week" }), { op: "repeatAsWeeks", times: 2, title: "Week" })).toContain("without sections");

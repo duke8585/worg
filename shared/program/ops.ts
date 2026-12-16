@@ -43,6 +43,20 @@ import { WorkoutIdSchema } from "../workout/doc";
 /** Position in the slot list. Omitted = append. Out of range is clamped, as in workout ops. */
 const At = z.number().int().min(0).optional();
 
+// Older plans have no repeat marker. Offer the inverse only for an intact generated layout.
+export function repeatedWeekSize(doc: ProgramDoc): number | undefined {
+  const { sections, slots, slotSeq } = doc;
+  if (!sections || sections.length < 2 || sections.length > 12 || slots.length % sections.length !== 0) return;
+  const size = slots.length / sections.length;
+  if (!size || sections.some((s, i) => s.note || s.title !== `Week ${i + 1}` || s.from !== slots[i * size]!.id)) return;
+  for (let i = size; i < slots.length; i++) {
+    const copy = slots[i]!;
+    const original = slots[i % size]!;
+    if (copy.id !== `s${slotSeq - slots.length + i + 1}` || copy.note || copy.overrides || copy.workout !== original.workout || copy.label !== original.label) return;
+  }
+  return size;
+}
+
 export const ProgramOpSchema = z.discriminatedUnion("op", [
   /** `null` clears rhythm or notes. */
   z.object({
@@ -81,6 +95,7 @@ export const ProgramOpSchema = z.discriminatedUnion("op", [
    * The current slots are one week: append times-1 copies (workout and label; no note, no overrides) and head each copy
    * with a section "<title> <n>". Only on a program without sections.
    */
+  z.object({ op: z.literal("undoRepeat") }),
   z.object({ op: z.literal("repeatAsWeeks"), times: z.number().int().min(2).max(12), title: SectionTitleSchema.pipe(z.string().max(36)).default("Week") }),
 ]);
 export type ProgramOp = z.infer<typeof ProgramOpSchema>;
@@ -229,6 +244,11 @@ function applyOne(d: ProgramDoc, op: ProgramOp, created: SlotId[], brought: stri
       const problems = sectionProblems(d.slots, sortSections(d, op.sections));
       if (problems.length > 0) throw new Rejected(`${problems.join("; ")}; slot ids: ${d.slots.map((s) => s.id).join(", ") || "none"}`);
       return withSections(d, sortSections(d, op.sections));
+    }
+    case "undoRepeat": {
+      const size = repeatedWeekSize(d);
+      if (!size) throw new Rejected("Cannot undo repeat because the weeks no longer match the original layout.");
+      return withSections({ ...d, slots: d.slots.slice(0, size) }, []);
     }
     case "repeatAsWeeks": {
       if (d.sections) throw new Rejected("repeatAsWeeks needs a program without sections; remove them first (setSections with [])");
