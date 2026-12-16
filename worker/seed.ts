@@ -10,6 +10,10 @@
  *              leftRight exercises, and replaces EB's open rest with a fixed short rest (rationale.md, reconciliation).
  *
  *   programs   one per A/B preset pair (Lower + Core, Upper, Mobility, HIIT): a loop of A then B, with a soft rhythm.
+ *   plan       a worg-only demo of program plans: one sets workout (burpees + Jefferson curl, PLAN_WORKOUT) and a 3-week
+ *              plan over it and two presets (PLAN_PROGRAM) with week sections, slot notes, an override that applies
+ *              (Jefferson curl heavier in weeks 2 and 3) and one that is stale (written for an exercise the item does not
+ *              hold, as after a workout edit).
  *
  * Idempotent: existing exercise ids are left as they are (edits survive a reseed), and a preset whose workout id exists
  * is skipped, except a never-published one (a seed that stopped between create and publish), which gets published.
@@ -87,6 +91,49 @@ export function ebPrograms(presets: readonly EbPreset[]): ProgramDocInput[] {
   return [...pairs].map(([name, slots]) => ({ name, rhythm: SEED_RHYTHM, mode: "loop", slots: slots.sort((a, b) => a.label.localeCompare(b.label)) }));
 }
 
+/** The plan demo's workout: b1 is a straight superset, i1 burpees 3 x 10, i2 Jefferson curl 3 x 8 @ 8kg. */
+export const PLAN_WORKOUT = {
+  name: "Hinge + burpees",
+  focus: "Posterior chain, conditioning",
+  notes: "Seed demo for program plans: the 3-week plan changes the Jefferson curl weight per week.",
+  blocks: [
+    {
+      kind: "sets",
+      mode: "straight",
+      title: "Superset",
+      restSeconds: 60,
+      items: [
+        { exercise: "burpee-no-push-up", sets: 3, targets: [{ reps: 10 }] },
+        { exercise: "jefferson-curl", sets: 3, targets: [{ reps: 8, kg: 8 }] },
+      ],
+    },
+  ],
+} as unknown as WorkoutDocInput; // literal slugs are not branded; buildDoc validates them
+
+const jefferson = (kg: number) => ({ op: "setPrescription", itemId: "i2", for: "jefferson-curl", prescription: { targets: [{ reps: 8, kg }] } });
+/** Written for burpees with push-up; the item holds burpees without: shown as not applied. */
+const staleBurpee = { op: "setPrescription", itemId: "i1", for: "burpee-with-push-up", prescription: { targets: [{ reps: 12 }] } };
+/** One week: A (the plan workout, with this week's note and changes), B, C. */
+const week = (a: { note?: string; overrides?: unknown[] } = {}) => [{ workout: "hinge-burpees", label: "A", ...a }, { workout: "upper-a", label: "B" }, { workout: "lower-core-a", label: "C" }];
+
+/** The plan demo: 3 workouts x 3 weeks, mode once. */
+export const PLAN_PROGRAM = {
+  name: "3-week plan",
+  rhythm: "A, B, C in a week, a rest day between",
+  mode: "once",
+  notes: "Seed demo for program plans: weeks as sections, slot notes, and per-slot changes written through MCP.",
+  slots: [
+    ...week(),
+    ...week({ note: "Jefferson curl heavier this week", overrides: [jefferson(12)] }),
+    ...week({ note: "Last week: go heavy", overrides: [jefferson(14), staleBurpee] }),
+  ],
+  sections: [
+    { at: 0, title: "Week 1", note: "Learn the movements" },
+    { at: 3, title: "Week 2" },
+    { at: 6, title: "Week 3", note: "Deload if tired" },
+  ],
+} as unknown as ProgramDocInput;
+
 export type SeedReport = {
   exercises: { inserted: number; existing: number };
   workouts: { published: string[]; existing: string[]; failed: { id: string; reason: string }[]; missingExercises: Record<string, string[]> };
@@ -103,10 +150,16 @@ export async function seed(db: D1Database, user: string, now: string = new Date(
     workouts: { published: [], existing: [], failed: [], missingExercises: {} },
     programs: { created: [], existing: [], failed: [] },
   };
-  for (const preset of EB_PRESETS) {
-    const id = slugify(preset.name);
-    const { input, missing } = ebPresetDoc(preset, lib);
-    if (missing.length > 0) report.workouts.missingExercises[preset.id] = missing;
+  const inputs = [
+    ...EB_PRESETS.map((preset) => {
+      const { input, missing } = ebPresetDoc(preset, lib);
+      if (missing.length > 0) report.workouts.missingExercises[preset.id] = missing;
+      return input;
+    }),
+    PLAN_WORKOUT,
+  ];
+  for (const input of inputs) {
+    const id = slugify(input.name);
     // Anything already at this id (published, archived, or someone's draft) is left alone: the seed only publishes what it creates.
     if (await store.get(id)) {
       report.workouts.existing.push(id);
@@ -123,7 +176,7 @@ export async function seed(db: D1Database, user: string, now: string = new Date(
     else report.workouts.failed.push({ id: view.id, reason: JSON.stringify(published) });
   }
   const programs = programStore(db, { user, via: "seed" }, () => knownWorkoutIds(db));
-  for (const input of ebPrograms(EB_PRESETS)) {
+  for (const input of [...ebPrograms(EB_PRESETS), PLAN_PROGRAM]) {
     const id = slugify(input.name);
     if (await programs.get(id)) {
       report.programs.existing.push(id);

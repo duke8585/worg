@@ -1,6 +1,7 @@
 /** U3 seed: every EB exercise imports, every EB preset builds, publishes and compiles; reseeding changes nothing. */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type ExerciseId, libraryOf } from "../../shared/exercise";
+import { applyOverrides } from "../../shared/program/overrides";
 import { compileTimeline, DEFAULT_READY_SECONDS } from "../../shared/runner/compile";
 import { buildDoc } from "../../shared/workout/ops";
 import { loadLibrary } from "../../worker/exercises";
@@ -91,13 +92,13 @@ describe("seed against D1", () => {
     expect(report.exercises).toEqual({ inserted: EB_EXERCISES.length, existing: 0 });
     expect(report.workouts.failed).toEqual([]);
     expect(report.workouts.missingExercises).toEqual({});
-    expect(report.workouts.published).toEqual(EB_PRESETS.map((p) => p.id));
+    expect(report.workouts.published).toEqual([...EB_PRESETS.map((p) => p.id), "hinge-burpees"]);
 
     const lib = await loadLibrary(local.db);
     expect(lib.size).toBe(EB_EXERCISES.length);
     const store = workoutStore(local.db, { user: "alice", via: "app" }, async () => lib);
     const published = await store.list({ layer: "published" });
-    expect(published.map((w) => w.id).sort()).toEqual(EB_PRESETS.map((p) => p.id).sort());
+    expect(published.map((w) => w.id).sort()).toEqual([...EB_PRESETS.map((p) => p.id), "hinge-burpees"].sort());
     for (const w of published) {
       expect(w.draft).toBeNull();
       expect(compileTimeline(w.published!.doc, lib, DEFAULT_READY_SECONDS).segments.length).toBeGreaterThan(0);
@@ -105,9 +106,17 @@ describe("seed against D1", () => {
     const { results } = await local.db.prepare("SELECT DISTINCT source FROM workout_revisions").all<{ source: string }>();
     expect(results).toEqual([{ source: "seed" }]);
 
-    expect(report.programs).toEqual({ created: ["lower-core", "upper", "mobility", "hiit"], existing: [], failed: [] });
+    expect(report.programs).toEqual({ created: ["lower-core", "upper", "mobility", "hiit", "3-week-plan"], existing: [], failed: [] });
     const programs = await programStore(local.db, { user: "alice", via: "app" }, () => knownWorkoutIds(local.db)).list();
     expect(programs.map((p) => [p.id, p.doc.slots.map((s) => s.workout)])).toContainEqual(["upper", ["upper-a", "upper-b"]]);
+
+    // The plan demo: 3 weeks as sections; week 2's change applies, week 3 has one that applies and one that is stale.
+    const plan = programs.find((p) => p.id === "3-week-plan")!.doc;
+    expect(plan.sections?.map((s) => s.title)).toEqual(["Week 1", "Week 2", "Week 3"]);
+    const hinge = published.find((w) => w.id === "hinge-burpees")!.published!.doc;
+    const week2 = applyOverrides(hinge, plan.slots[3]!.overrides!, lib);
+    expect(week2.results.map((r) => [r.ok, r.describe])).toEqual([[true, "Jefferson curl: 3 x 8 @ 8kg -> 3 x 8 @ 12kg"]]);
+    expect(applyOverrides(hinge, plan.slots[6]!.overrides!, lib).results.map((r) => r.ok)).toEqual([true, false]);
   });
 
   it("is idempotent: a second run inserts and publishes nothing and keeps edits", async () => {
@@ -116,10 +125,10 @@ describe("seed against D1", () => {
     const again = await seed(local.db, "bob");
     expect(again.exercises).toEqual({ inserted: 0, existing: EB_EXERCISES.length });
     expect(again.workouts.published).toEqual([]);
-    expect(again.workouts.existing).toEqual(EB_PRESETS.map((p) => p.id));
-    expect(again.programs).toEqual({ created: [], existing: ["lower-core", "upper", "mobility", "hiit"], failed: [] });
+    expect(again.workouts.existing).toEqual([...EB_PRESETS.map((p) => p.id), "hinge-burpees"]);
+    expect(again.programs).toEqual({ created: [], existing: ["lower-core", "upper", "mobility", "hiit", "3-week-plan"], failed: [] });
     const { results } = await local.db.prepare("SELECT COUNT(*) AS n FROM workout_revisions").all<{ n: number }>();
-    expect(results[0]!.n).toBe(EB_PRESETS.length);
+    expect(results[0]!.n).toBe(EB_PRESETS.length + 1);
     expect((await loadLibrary(local.db)).get("cat-cow" as ExerciseId)?.name).toBe("Cat-cow (edited)");
   });
 
@@ -144,6 +153,6 @@ describe("seed against D1", () => {
     expect((await post("http://localhost:8789", undefined)).status).toBe(404);
     const ok = await post("http://localhost:8789", "true");
     expect(ok.status).toBe(200);
-    expect(((await ok.json()) as { workouts: { published: string[] } }).workouts.published).toHaveLength(EB_PRESETS.length);
+    expect(((await ok.json()) as { workouts: { published: string[] } }).workouts.published).toHaveLength(EB_PRESETS.length + 1);
   });
 });
