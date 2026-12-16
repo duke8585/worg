@@ -151,7 +151,7 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
     );
   const addSection = (slot: Slot, n: number): void => {
     const before = sections.filter((s) => doc.slots.findIndex((x) => x.id === s.from) < n).length;
-    setSections([...sections, { from: slot.id, title: nextSectionTitle(sections, before + 1) }]);
+    setSections([...sections, { from: slot.id, title: nextSectionTitle(sections, before) }]);
   };
   const repeatAsWeeks = (): void => {
     const answer = prompt(`Repeat these ${doc.slots.length} workouts as how many weeks in total? (2 to 12)`, "4");

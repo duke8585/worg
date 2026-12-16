@@ -255,19 +255,21 @@ function applyOne(d: ProgramDoc, op: ProgramOp, created: SlotId[], brought: stri
 }
 
 /**
- * The title "Start a week/section here" proposes for a heading that will be the `position`-th (1-based): "Week
- * <position>" when that title is free, else "Week <highest + 1>" when the new heading comes after every week, else
- * "New section" (a heading slipped in before existing weeks; renaming them is the person's call). "Section <n>" when no
- * heading is a week.
+ * The title "Start a week/section here" proposes for a heading after the first `before` sections (sections are in slot
+ * order): "Week <n>" with n = the weeks before it + 1 when that title is free, else "Week <highest + 1>" when the new
+ * heading comes after every heading, else "New section" (slipped in before existing weeks: never a "Week 7" above Week
+ * 1; renaming is the person's call). "Section <n>" when no heading is a week.
  */
-export function nextSectionTitle(sections: readonly { title: string }[], position: number = sections.length + 1): string {
-  const weeks = sections.flatMap((s) => {
-    const m = /^Week (\d+)$/.exec(s.title);
-    return m ? [Number(m[1])] : [];
-  });
-  if (sections.length > 0 && weeks.length === 0) return `Section ${position}`;
-  if (!weeks.includes(position)) return `Week ${position}`;
-  return position > sections.length ? `Week ${Math.max(...weeks) + 1}` : "New section";
+export function nextSectionTitle(sections: readonly { title: string }[], before: number = sections.length): string {
+  const weekOf = (title: string): number | null => {
+    const m = /^Week (\d+)$/.exec(title);
+    return m ? Number(m[1]) : null;
+  };
+  const weeks = sections.flatMap((s) => weekOf(s.title) ?? []);
+  if (sections.length > 0 && weeks.length === 0) return `Section ${before + 1}`;
+  const n = sections.slice(0, before).filter((s) => weekOf(s.title) !== null).length + 1;
+  if (!weeks.includes(n)) return `Week ${n}`;
+  return before >= sections.length ? `Week ${Math.max(...weeks) + 1}` : "New section";
 }
 
 /** `overrides` as a slot field: absent when empty. */

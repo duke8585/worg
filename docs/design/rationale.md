@@ -257,7 +257,7 @@ Program plans polish, 2026-12-16 (second review, end-to-end regression run).
 113. A guard mismatch reads "written for X, but that item is Y": at write time it is an authoring mistake, later it may be a replaced exercise, and the guard cannot tell which. Item 108's "was replaced by" wording is superseded.
 114. Workout edit/publish warnings read only the live programs whose slots point at the workout (`programStore.using`, one query filtered with `json_each`), and run after the write is committed, so a failure there is logged and the result says the check is missing instead of reporting the write as failed.
 115. A drop needs 4px of pointer travel (`drag.ts` MIN_TRAVEL, every sort list): pointerdown already computes a drop index, so a tap on a week's last slot's handle used to move it into the next week.
-116. The default heading title is the positional "Week n" when free, "Week <highest + 1>" after every heading, and "New section" when slipped in before existing weeks (never a "Week 7" above Week 1). Move up is disabled on the first slot: nothing is above it, and a heading-less slot above the first heading would only come from this button.
+116. The default heading title is "Week n" (n = the week headings before it + 1, other headings do not count) when free, "Week <highest + 1>" after every heading, and "New section" when slipped in before existing weeks (never a "Week 7" above Week 1). Move up is disabled on the first slot: nothing is above it, and a heading-less slot above the first heading would only come from this button.
 117. edit_program reports `cleared_overrides` (slot, place, old and new workout, how many changes) when a repoint drops overrides (decisions.md).
 
 ## Open questions and risks

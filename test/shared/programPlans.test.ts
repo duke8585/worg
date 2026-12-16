@@ -191,12 +191,15 @@ describe("program plan ops", () => {
   it("nextSectionTitle prefers the positional week, never a duplicate, and does not jump past existing weeks", () => {
     expect(nextSectionTitle([])).toBe("Week 1");
     const w13 = [{ title: "Week 1" }, { title: "Week 3" }];
-    expect(nextSectionTitle(w13, 2)).toBe("Week 2"); // a gap: the positional title is free
-    expect(nextSectionTitle(w13, 3)).toBe("Week 4"); // after every heading, Week 3 taken: the next number
+    expect(nextSectionTitle(w13, 1)).toBe("Week 2"); // a gap: the positional title is free
+    expect(nextSectionTitle(w13, 2)).toBe("Week 4"); // after every heading, Week 3 taken: the next number
     const six = [1, 2, 3, 4, 5, 6].map((n) => ({ title: `Week ${n}` }));
-    expect(nextSectionTitle(six, 1)).toBe("New section"); // above Week 1: not "Week 7"
-    expect(nextSectionTitle(six, 7)).toBe("Week 7");
-    expect(nextSectionTitle([{ title: "Base" }, { title: "Peak" }], 3)).toBe("Section 3");
+    expect(nextSectionTitle(six, 0)).toBe("New section"); // above Week 1: not "Week 7"
+    expect(nextSectionTitle(six, 3)).toBe("New section"); // between weeks
+    expect(nextSectionTitle(six)).toBe("Week 7");
+    // Other headings do not count as weeks: after Week 1, "Deload", Week 2 comes Week 3.
+    expect(nextSectionTitle([{ title: "Week 1" }, { title: "Deload" }, { title: "Week 2" }])).toBe("Week 3");
+    expect(nextSectionTitle([{ title: "Base" }, { title: "Peak" }], 2)).toBe("Section 3");
   });
 
   it("describe and reasons are total and readable for hostile stored values", () => {
