@@ -3,9 +3,12 @@
  * change is live once saved; changes are shared program ops (shared/program/ops.ts) sent through useProgramEdit.
  * An archived program is not in the snapshot: it is fetched and shown with Restore, read-only. Start waits until every
  * edit is saved: the runner checks its slot against the confirmed program, so an unsaved slot would lose its tag.
+ * Plans: slots are grouped under their section headings (not sort rows: dragging moves slots only), each slot shows its
+ * note and its program changes (overrides, authored through MCP) checked against the run list's workout; a change can be
+ * removed here but not written.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MAX_SLOTS, type Slot } from "../../shared/program/doc";
+import { MAX_SLOTS, type Section, type Slot } from "../../shared/program/doc";
 import { nextUp, skipReason, slotLabel, workoutName } from "../../shared/program/progress";
 import { lift, useSortDrag } from "../builder/drag";
 import { TextField } from "../builder/fields";
@@ -14,7 +17,7 @@ import { programApi } from "../builder/programApi";
 import { useProgramEdit } from "../builder/useProgramEdit";
 import { ConfirmAction } from "../components/ConfirmAction";
 import { Markdown } from "../components/Markdown";
-import { NextLine, SkippedNote, StartLink } from "../components/program";
+import { NextLine, PlanChanges, SkippedNote, slotChanges, StartLink } from "../components/program";
 import { NoticeBanner, ReloadButton, SavePill, statusOf } from "../components/SaveStatus";
 import { isNewerDoc } from "../lib/api";
 import { daysAgo } from "../lib/format";
@@ -89,6 +92,32 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
   );
   const { drag, handleProps } = useSortDrag("slots", onDrop);
 
+  const sections = doc.sections ?? [];
+  const starts = new Map(sections.map((s) => [s.from, s]));
+  const setSections = (next: Section[]): void => dispatch([{ op: "setSections", sections: next }]);
+  /** `note: null` clears the note. */
+  const patchSection = (from: string, patch: { title?: string; note?: string | null }): void =>
+    setSections(
+      sections.map((s) => {
+        if (s.from !== from) return s;
+        const note = patch.note === undefined ? s.note : patch.note;
+        return { from, title: patch.title ?? s.title, ...(note ? { note } : {}) };
+      }),
+    );
+  const addSection = (slot: Slot, n: number): void => {
+    const before = sections.filter((s) => doc.slots.findIndex((x) => x.id === s.from) < n).length;
+    setSections([...sections, { from: slot.id, title: `Week ${before + 1}` }]);
+  };
+  const repeatAsWeeks = (): void => {
+    const answer = prompt(`Repeat these ${doc.slots.length} workouts as how many weeks in total? (2 to 12)`, "4");
+    if (answer === null) return;
+    const times = Number(answer.trim());
+    if (!Number.isInteger(times) || times < 2 || times > 12) alert("Pick a whole number from 2 to 12.");
+    else if (doc.slots.length * times > MAX_SLOTS) alert(`That would be more than ${MAX_SLOTS} workouts.`);
+    else dispatch([{ op: "repeatAsWeeks", times, title: "Week" }]);
+  };
+  const hasChanges = doc.slots.some((s) => s.overrides);
+
   return (
     <div className="program-page">
       <div className="builder-top">
@@ -132,14 +161,18 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
           <p className="muted small">No workouts yet.</p>
         ) : (
           <ol className={`rows slots${drag && drag.index === doc.slots.length - 1 ? " drop-end" : ""}`} data-sort-list="slots:all">
-            {doc.slots.map((slot, n) => {
+            {doc.slots.flatMap((slot, n) => {
+              const section = starts.get(slot.id);
+              const head = section ? [<SectionHead key={`sec-${slot.id}`} section={section} open={open === `sec:${slot.id}`} onToggle={() => setOpen(open === `sec:${slot.id}` ? null : `sec:${slot.id}`)} onPatch={(patch) => patchSection(slot.id, patch)} onRemove={() => setSections(sections.filter((s) => s.from !== slot.id))} />] : [];
               const why = skipReason(data.availability, slot.workout);
               const isNext = next.state === "next" && next.slot.id === slot.id;
               const run = data.workouts.find((w) => w.id === slot.workout);
               const dragging = drag?.id === slot.id;
               // The drop index counts rows without the dragged one, so rows after it sit one lower.
               const before = drag !== null && !dragging && drag.index === n - (n > doc.slots.findIndex((s) => s.id === drag.id) ? 1 : 0);
-              return (
+              const changes = slotChanges(data, slot);
+              return [
+                ...head,
                 <li
                   key={slot.id}
                   className={`slot-row${isNext ? " is-next" : ""}${why ? " is-blocked" : ""}${dragging ? " dragging" : ""}${before ? " drop-before" : ""}`}
@@ -160,6 +193,18 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
                       </button>
                     </span>
                   </div>
+                  {(slot.note || changes.length > 0) && (
+                    <div className="slot-plan">
+                      {slot.note && <p className="small muted slot-note">{slot.note}</p>}
+                      <PlanChanges
+                        results={changes}
+                        onRemove={(k) => {
+                          const rest = (slot.overrides ?? []).filter((_, i) => i !== k);
+                          if (confirm(`Remove this change from ${slotLabel(doc, slot)}? ${changes[k]?.describe ?? ""}`)) dispatch([{ op: "updateSlot", slotId: slot.id, overrides: rest }]);
+                        }}
+                      />
+                    </div>
+                  )}
                   {open === slot.id && (
                     <div className="slot-edit">
                       <TextField
@@ -168,6 +213,13 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
                         placeholder={`e.g. A, Mon, W1 D${n + 1}`}
                         maxLength={24}
                         onCommit={(label) => dispatch([{ op: "updateSlot", slotId: slot.id, label: label.trim() === "" ? null : label }])}
+                      />
+                      <TextField
+                        label="Note"
+                        value={slot.note ?? ""}
+                        placeholder="Shown with this workout and in the runner"
+                        maxLength={200}
+                        onCommit={(note) => dispatch([{ op: "updateSlot", slotId: slot.id, note: note.trim() === "" ? null : note }])}
                       />
                       <label className="field-label" htmlFor={`w-${slot.id}`}>
                         Workout
@@ -189,16 +241,22 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
                           ↓ Move down
                         </button>
                       </div>
+                      {!section && (
+                        <button type="button" className="start-section" onClick={() => addSection(slot, n)}>
+                          Start a week/section here
+                        </button>
+                      )}
                       <button type="button" className="danger-ghost" onClick={() => remove(slot)}>
                         Remove from program
                       </button>
                     </div>
                   )}
-                </li>
-              );
+                </li>,
+              ];
             })}
           </ol>
         )}
+        {hasChanges && <p className="small muted">Changes to a workout's numbers for one slot (like 12 kg in week 2) come from Claude through MCP. Here you see them and can remove them.</p>}
         <form
           className="new-row add-slot"
           onSubmit={(e) => {
@@ -222,6 +280,11 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
           <button type="submit" className="primary" disabled={!adding || doc.slots.length >= MAX_SLOTS}>
             Add
           </button>
+          {doc.slots.length > 0 && sections.length === 0 && (
+            <button type="button" onClick={repeatAsWeeks}>
+              Repeat as weeks
+            </button>
+          )}
         </form>
 
         <h2>About</h2>
@@ -273,5 +336,37 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
         Last changed by {program.updatedBy}, {daysAgo(program.updatedAt)}.
       </p>
     </div>
+  );
+}
+
+/** A section heading over its slots: title and note, edited and removed from its own ⋯ panel. Not a sort row. */
+function SectionHead({ section, open, onToggle, onPatch, onRemove }: { section: Section; open: boolean; onToggle: () => void; onPatch: (patch: { title?: string; note?: string | null }) => void; onRemove: () => void }) {
+  return (
+    <li className="section-head">
+      <div className="section-main">
+        <span className="section-title">
+          <strong>{section.title}</strong>
+          {section.note && <span className="small muted">{section.note}</span>}
+        </span>
+        <button type="button" className={`ghost icon${open ? " on" : ""}`} aria-label={`Edit ${section.title}`} aria-expanded={open} onClick={onToggle}>
+          ⋯
+        </button>
+      </div>
+      {open && (
+        <div className="slot-edit">
+          <TextField label="Heading" value={section.title} required maxLength={40} onCommit={(title) => onPatch({ title })} />
+          <TextField
+            label="Note"
+            value={section.note ?? ""}
+            placeholder="Shown under the heading"
+            maxLength={200}
+            onCommit={(note) => onPatch({ note: note.trim() === "" ? null : note })}
+          />
+          <button type="button" className="danger-ghost" onClick={onRemove}>
+            Remove heading
+          </button>
+        </div>
+      )}
+    </li>
   );
 }

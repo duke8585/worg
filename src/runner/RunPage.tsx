@@ -2,17 +2,23 @@
  * The runner: plays a published revision with the shared compileTimeline + player. The player is a pure wall-clock
  * state machine (shared/runner/player.ts); this file feeds it events (a 200ms tick, taps, buttons), plays the cues it
  * returns and renders `view()`. It knows segments, never block kinds.
+ *
+ * A run started FROM a program slot (the `from` link of the program pages) plays the workout with that slot's overrides
+ * applied (shared/program/overrides.ts) and shows the slot's place, note and changes. A run started from the workout
+ * list plays the plain workout, even when it counts toward a slot.
  */
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { exerciseLabel, type Library } from "../../shared/exercise";
 import type { ProgramTag } from "../../shared/program/doc";
-import { slotLabel, tagFor } from "../../shared/program/progress";
+import { applyOverrides, type OverrideResult } from "../../shared/program/overrides";
+import { placeLabel, sectionOf, slotLabel, tagFor } from "../../shared/program/progress";
 import { compileTimeline } from "../../shared/runner/compile";
 import { type PlayerEvent, type PlayerState, start, step, view } from "../../shared/runner/player";
 import type { Line, Timeline, Segment } from "../../shared/runner/timeline";
 import { formatTarget } from "../../shared/target";
 import { readySeconds } from "../lib/runPrefs";
 import { ChainBars } from "../components/ChainBars";
+import { PlanChanges } from "../components/program";
 import { Cue, ShortsLink } from "../components/ExerciseHint";
 import { api } from "../lib/api";
 import { clock } from "../lib/format";
@@ -53,20 +59,35 @@ function countedFor(data: Snapshot, workoutId: string, from: ProgramTag | null):
   return slot.workout === workoutId ? counted : null;
 }
 
+/** The program slot a run started from, as the runner shows it: where it sits, its notes, and its changes applied. */
+type Plan = { place: string; sectionNote: string | null; note: string | null; results: OverrideResult[]; doc: WorkoutDoc };
+
+/** The plan of the slot `tag` names, for workout `w`; null when the snapshot does not have that slot. */
+function planFor(data: Snapshot, w: PublishedWorkout, tag: ProgramTag): Plan | null {
+  const program = data.programs.find((p) => p.id === tag.programId);
+  const slot = program?.doc.slots.find((s) => s.id === tag.slotId);
+  if (!program || !slot) return null;
+  const { doc, results } = slot.overrides ? applyOverrides(w.doc, slot.overrides, data.library) : { doc: w.doc, results: [] };
+  return { place: `${program.doc.name} · ${placeLabel(program.doc, slot)}`, sectionNote: sectionOf(program.doc, slot)?.note ?? null, note: slot.note ?? null, results, doc };
+}
+
 export function RunPage({ id, data, from }: { id: string; data: Snapshot; from: ProgramTag | null }) {
-  // Frozen once the workout is known (at mount, or after the reload below if only that brings it): a later refresh (a
-  // publish elsewhere, an archive) must not change the doc being played, the revision Done records, or unmount the
-  // runner. The timeline compiles from these once.
-  const frozen = useRef<{ workout: PublishedWorkout; library: Snapshot["library"] } | null>(null);
-  if (!frozen.current) {
-    const w = data.workouts.find((x) => x.id === id);
-    if (w) frozen.current = { workout: w, library: data.library };
-  }
-  const workout = frozen.current?.workout;
-  const library = frozen.current?.library ?? data.library;
   // Decided once when the run opens: finishing it must not move what it counts toward. An unknown program slot reloads
   // the snapshot once and resolves again; still unknown, the run is recorded untagged.
   const [resolved, setResolved] = useState(() => countedFor(data, id, from));
+  // Frozen once the workout is known and the slot it was started from is resolved (at mount, or after the reload below):
+  // a later refresh (a publish elsewhere, an archive, a program edit) must not change the doc being played, the slot's
+  // changes applied to it, the revision Done records, or unmount the runner. The timeline compiles from these once.
+  const frozen = useRef<{ workout: PublishedWorkout; library: Snapshot["library"]; plan: Plan | null } | null>(null);
+  if (!frozen.current && resolved !== "unknown") {
+    const w = data.workouts.find((x) => x.id === id);
+    // countedFor answers a Counted for `from` only when that slot still plays this workout.
+    const started = from && resolved && resolved.tag.programId === from.programId ? resolved.tag : null;
+    if (w) frozen.current = { workout: w, library: data.library, plan: started && planFor(data, w, started) };
+  }
+  const workout = frozen.current?.workout;
+  const library = frozen.current?.library ?? data.library;
+  const plan = frozen.current?.plan ?? null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, for the slot the run opened with.
   useEffect(() => {
     if (resolved !== "unknown") return;
@@ -82,6 +103,12 @@ export function RunPage({ id, data, from }: { id: string; data: Snapshot; from: 
     };
   }, []);
   const counted = resolved === "unknown" ? null : resolved;
+  if (!workout && resolved === "unknown")
+    return (
+      <main className="page">
+        <p className="muted">Loading...</p>
+      </main>
+    );
   if (!workout) {
     return (
       <main className="page">
@@ -95,17 +122,40 @@ export function RunPage({ id, data, from }: { id: string; data: Snapshot; from: 
   const back = fromProgram
     ? { href: `/programs/${encodeURIComponent(fromProgram.tag.programId)}`, label: fromProgram.program }
     : { href: `/workouts/${encodeURIComponent(workout.id)}`, label: workout.doc.name };
+  // Counted toward a slot without being started from it: the slot's changes are not applied, and the overview says so.
+  const unapplied = !plan && counted && data.programs.find((p) => p.id === counted.tag.programId)?.doc.slots.find((s) => s.id === counted.tag.slotId)?.overrides;
   return (
     <Runner
       source={{
-        doc: workout.doc,
+        doc: plan?.doc ?? workout.doc,
         lib: library,
         back,
         confirmLeave: true,
         banner: null,
+        plan: plan ? <PlanSummary plan={plan} /> : unapplied ? <p className="small muted">This slot has program changes; start it from the program to apply them.</p> : null,
+        planLine: plan ? [plan.place, plan.note].filter(Boolean).join(" · ") : null,
         finish: (early) => <Finish workout={workout} early={early} counted={counted} />,
       }}
     />
+  );
+}
+
+/** Pre-start: where the run sits in its program, the notes, and the changes (applied, or not with the reason). */
+function PlanSummary({ plan }: { plan: Plan }) {
+  return (
+    <section className="run-plan" aria-label="Program">
+      <p>
+        <span className="slot-chip">{plan.place}</span>
+      </p>
+      {plan.sectionNote && <p className="small muted">{plan.sectionNote}</p>}
+      {plan.note && <p className="small">{plan.note}</p>}
+      {plan.results.length > 0 && (
+        <>
+          <p className="small muted">Changes for this run:</p>
+          <PlanChanges results={plan.results} />
+        </>
+      )}
+    </section>
   );
 }
 
@@ -123,7 +173,11 @@ export function DemoRunPage({ id }: { id: string }) {
     );
   }
   const back = { href: `/help#${demo.id}`, label: "Block types" };
-  return <Runner source={{ doc, lib: DEMO_LIBRARY, back, confirmLeave: false, banner: "Demo · not saved", finish: () => <DemoFinish name={doc.name} back={back.href} /> }} />;
+  return (
+    <Runner
+      source={{ doc, lib: DEMO_LIBRARY, back, confirmLeave: false, banner: "Demo · not saved", plan: null, planLine: null, finish: () => <DemoFinish name={doc.name} back={back.href} /> }}
+    />
+  );
 }
 
 /**
@@ -139,6 +193,10 @@ type RunSource = {
   confirmLeave: boolean;
   /** Shown above the overview and the run screen, e.g. "Demo · not saved". */
   banner: string | null;
+  /** The program slot's place, notes and changes, shown before the start (or why its changes are not applied). */
+  plan: ReactNode;
+  /** One line on the run screen: "Plan · Week 2 · B · go heavy". */
+  planLine: string | null;
   /** The end screen; `early` when the user ended the workout before the last segment. */
   finish: (early: boolean) => ReactNode;
 };
@@ -265,6 +323,7 @@ function Runner({ source }: { source: RunSource }) {
         {position && <span className="run-pos-step">{position}</span>}
       </div>
       {source.banner && <Banner text={source.banner} />}
+      {source.planLine && <p className="small muted run-plan-line">{source.planLine}</p>}
 
       <div className="run-stage">
         <div className="run-above">
@@ -419,6 +478,7 @@ function Overview({ source, timeline, onStart }: { source: RunSource; timeline: 
       </p>
       {source.banner && <Banner text={source.banner} />}
       <h1>{doc.name}</h1>
+      {source.plan}
       <ol className="blocks compact">
         {timeline.blocks.map((b) => {
           const ids = [...new Set(timeline.segments.slice(b.firstSegment, b.firstSegment + b.segmentCount).flatMap((s) => s.lines.map((l) => l.exercise)))];
