@@ -164,7 +164,6 @@ export function WorkoutPage({ id, data }: { id: string; data: Snapshot }) {
           <ConfirmAction
             label="Archive workout"
             prompt={`Archive ${w.doc.name}? It disappears from Workouts and Drafts${usedBy.length > 0 ? `, and ${usesText(usedBy)} skip it until it is restored` : ""}. You can restore it from the archive.`}
-            confirm="Archive"
             onConfirm={onArchive}
           />
         </div>

@@ -106,7 +106,6 @@ export function ExercisePage({ id, data }: { id: string; data: Snapshot }) {
           <ConfirmAction
             label="Archive exercise"
             prompt={`Archive ${e.name}? It stays in existing workouts but is hidden from the list, picker and random fill.`}
-            confirm="Archive"
             onConfirm={() => setArchived(true)}
           />
         </div>
