@@ -188,11 +188,39 @@ describe("program plan ops", () => {
     expect(edit(doc, { op: "moveSlot", slotId: "s3", to: 2, head: true })).toEqual(doc);
   });
 
-  it("nextSectionTitle proposes the next unused week, or a numbered section", () => {
+  it("nextSectionTitle prefers the positional week, never a duplicate, and does not jump past existing weeks", () => {
     expect(nextSectionTitle([])).toBe("Week 1");
-    expect(nextSectionTitle([{ title: "Week 1" }, { title: "Week 3" }])).toBe("Week 4");
-    expect(nextSectionTitle([{ title: "Week 2" }, { title: "Deload" }])).toBe("Week 3");
-    expect(nextSectionTitle([{ title: "Base" }, { title: "Peak" }])).toBe("Section 3");
+    const w13 = [{ title: "Week 1" }, { title: "Week 3" }];
+    expect(nextSectionTitle(w13, 2)).toBe("Week 2"); // a gap: the positional title is free
+    expect(nextSectionTitle(w13, 3)).toBe("Week 4"); // after every heading, Week 3 taken: the next number
+    const six = [1, 2, 3, 4, 5, 6].map((n) => ({ title: `Week ${n}` }));
+    expect(nextSectionTitle(six, 1)).toBe("New section"); // above Week 1: not "Week 7"
+    expect(nextSectionTitle(six, 7)).toBe("Week 7");
+    expect(nextSectionTitle([{ title: "Base" }, { title: "Peak" }], 3)).toBe("Section 3");
+  });
+
+  it("describe and reasons are total and readable for hostile stored values", () => {
+    const hostile: Override[] = [
+      setRx("i2", "jefferson-curl", { sets: { toString: 1 } }),
+      setRx("i2", "jefferson-curl", { sets: { valueOf: 1, toString: 1 }, targets: [null, [1, 2], { reps: -5 }] }),
+      setRx("i2", "jefferson-curl", { targets: { reps: 8 }, ladder: { top: null, step: { toString: 1 } } }),
+      setRx("i2", "jefferson-curl", { target: null, weird: [null, { a: { b: -1 } }] }),
+      { op: "updateBlock", blockId: bid("b1"), for: "sets", patch: { restSeconds: -5 } },
+      { op: "updateBlock", blockId: bid("b1"), for: "timed", patch: { workSeconds: 1 } },
+    ];
+    const r = applyOverrides(workout(), hostile, LIB);
+    expect(r.doc).toEqual(workout());
+    for (const x of r.results) {
+      expect(x.ok).toBe(false);
+      expect(x.describe).not.toMatch(/[{}]|function|native code/);
+      if (!x.ok) expect(x.reason).not.toMatch(/\b[ib][0-9]+\b|\((sets|timed)\)|workSeconds/);
+    }
+    expect(r.results[1]!.describe).toBe("Jefferson curl: would set sets valueOf 1, toString 1, none / 1 / 2 / reps -5");
+    expect(r.results[4]).toMatchObject({ describe: "Block 1 (Sets): would set rest -5s", reason: "Block 1 (Sets): rest must be at least 0" });
+    // Labelled with the kind it was written for, not the block's kind now.
+    expect(r.results[5]).toMatchObject({ describe: "Block 1 (Intervals): would set work 1s", reason: "written for Intervals, but Block 1 is Sets" });
+    const doc = edit(build(["a"]), { op: "updateSlot", slotId: "s1", overrides: hostile });
+    expect(() => programToMarkdown(doc, (id) => id)).not.toThrow();
   });
 
   it("slotsText names up to 3 slots by place and groups more by their label in the section", () => {
@@ -258,7 +286,7 @@ describe("applyOverrides", () => {
     const gone = wEdit(workout(), { op: "removeItem", itemId: iid("i2") });
     expect(applyOverrides(gone, [HEAVIER], LIB)).toEqual({
       doc: gone,
-      results: [{ override: HEAVIER, ok: false, reason: "Jefferson curl was removed from this workout", describe: "Jefferson curl: would set 8 @ 12kg" }],
+      results: [{ override: HEAVIER, ok: false, reason: "Jefferson curl was removed from this workout", describe: "Jefferson curl: would set 8 reps @ 12kg" }],
     });
     // Another Jefferson curl entry in the workout is not the one the override was written for.
     const two = wEdit(workout(), { op: "addItems", blockId: bid("b1"), exercises: [xid("jefferson-curl")] }, { op: "removeItem", itemId: iid("i2") });
@@ -269,7 +297,7 @@ describe("applyOverrides", () => {
     const swapped = wEdit(workout(), { op: "replaceItem", itemId: iid("i2"), exercise: xid("db-romanian-deadlift") });
     const r = applyOverrides(swapped, [HEAVIER], LIB);
     expect(r.doc).toEqual(swapped);
-    expect(r.results[0]).toMatchObject({ ok: false, reason: "Jefferson curl was replaced by Romanian deadlift" });
+    expect(r.results[0]).toMatchObject({ ok: false, reason: "written for Jefferson curl, but that item is Romanian deadlift" });
   });
 
   it("updateBlock applies to its kind and is stale once the block has another kind", () => {
@@ -277,7 +305,7 @@ describe("applyOverrides", () => {
     const applied = applyOverrides(workout(), [rest], LIB);
     expect(applied.results[0]).toEqual({ override: rest, ok: true, describe: "Block 1 (Sets): superset, rest 60s -> superset, rest 90s" });
     const emom = wEdit(workout(), { op: "changeKind", blockId: bid("b1"), kind: "emom" });
-    expect(applyOverrides(emom, [rest], LIB).results[0]).toMatchObject({ ok: false, reason: "Block 1 is now EMOM, not Sets", describe: "Block 1 (EMOM): would set rest 90s" });
+    expect(applyOverrides(emom, [rest], LIB).results[0]).toMatchObject({ ok: false, reason: "written for Sets, but Block 1 is EMOM", describe: "Block 1 (Sets): would set rest 90s" });
     const gone = wEdit(workout(), { op: "removeBlock", blockId: bid("b1") });
     expect(applyOverrides(gone, [rest], LIB).results[0]).toMatchObject({ ok: false, reason: "the Sets block it was written for was removed", describe: "Sets block: would set rest 90s" });
   });
@@ -289,7 +317,7 @@ describe("applyOverrides", () => {
     expect(r.results[0]).toMatchObject({ ok: false, reason: expect.stringContaining("straight needs exactly one target") });
     // Reasons and describe lines name exercises and block positions, never internal ids.
     expect(r.results[0]).toMatchObject({ reason: expect.not.stringMatching(/\b[ib][0-9]+\b/) });
-    expect(describeOverride(workout(), two, LIB)).toBe("Jefferson curl: would set 8 / 6");
+    expect(describeOverride(workout(), two, LIB)).toBe("Jefferson curl: would set 8 reps / 6 reps");
   });
 
   it("applies in order (a later override sees the earlier one), skips a broken one between, never throws", () => {

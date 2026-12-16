@@ -8,10 +8,10 @@
  * runs the CURRENT published workout minus the broken override (decisions.md "Programs", plans).
  */
 import { type ExerciseId, exerciseLabel, type Library } from "../exercise";
-import { type Block, kindLabel, summarizeBlock } from "../kinds/registry";
+import { BLOCK_KINDS, type Block, type BlockKind, kindLabel, summarizeBlock } from "../kinds/registry";
 import { emptyDoc, type WorkoutDoc } from "../workout/doc";
 import { applyOps, type EditOp } from "../workout/ops";
-import { formatTarget, TargetSchema } from "../target";
+import { formatTarget, isTimed, TargetSchema } from "../target";
 import type { BlockNumberField, Override } from "./doc";
 import type { SkipReason } from "./progress";
 
@@ -43,20 +43,47 @@ function guardProblem(doc: WorkoutDoc, o: Override, lib: Library): string | null
         ? `the ${nameOf(lib, o.for)} it was written for was removed (another ${nameOf(lib, o.for)} in this workout is a different entry)`
         : `${nameOf(lib, o.for)} was removed from this workout`;
     }
-    if (item.exercise !== o.for) return `${nameOf(lib, o.for)} was replaced by ${nameOf(lib, item.exercise)}`;
+    // Neutral on purpose: an authoring mistake (wrong `for`) and a later replaceItem look the same from here.
+    if (item.exercise !== o.for) return `written for ${nameOf(lib, o.for)}, but that item is ${nameOf(lib, item.exercise)}`;
     return null;
   }
   const block = doc.blocks.find((b) => b.id === o.blockId);
   if (!block) return `the ${kindLabel(o.for)} block it was written for was removed`;
-  if (block.kind !== o.for) return `${blockAt(doc, block)} is now ${kindLabel(block.kind)}, not ${kindLabel(o.for)}`;
+  if (block.kind !== o.for) return `written for ${kindLabel(o.for)}, but ${blockAt(doc, block)} is ${kindLabel(block.kind)}`;
   return null;
 }
 
-/** An op's error message with item and block ids replaced by exercise names and block positions. */
+/** Field names as a person reads them, in reasons (kind fields) and lines. */
+const FIELD_WORDS: Record<string, string> = {
+  workSeconds: "work time",
+  restSeconds: "rest",
+  roundRestSeconds: "round rest",
+  intervalSeconds: "interval",
+  targetMinutes: "target time",
+};
+/** Own keys only: a key like "toString" must not find Object.prototype's. */
+const word = (key: string): string => (Object.hasOwn(FIELD_WORDS, key) ? FIELD_WORDS[key]! : key);
+
+/**
+ * An op's error message in a person's words: item and block ids become exercise names and block positions, kind ids
+ * become kind labels, schema paths and field names become plain words ("targets.0.reps: Too small: expected number to
+ * be >=1" -> "reps must be at least 1").
+ */
 function readable(doc: WorkoutDoc, message: string, lib: Library): string {
   const items = new Map(doc.blocks.flatMap((b) => b.items.map((i) => [i.id as string, nameOf(lib, i.exercise)])));
   const blocks = new Map(doc.blocks.map((b, n) => [b.id as string, `Block ${n + 1}`]));
-  return message.replace(/\bitem (i[1-9]\d*)\b/g, (m, id: string) => (items.has(id) ? items.get(id)! : m)).replace(/\b(b[1-9]\d*)\b/g, (m, id: string) => blocks.get(id) ?? m);
+  return message
+    .replace(/\bitem (i[1-9]\d*)\b/g, (m, id: string) => (items.has(id) ? items.get(id)! : m))
+    .replace(/\b(b[1-9]\d*)\b/g, (m, id: string) => blocks.get(id) ?? m)
+    .replace(/\bblocks\.(\d+)(\.[\w.]+)?:/g, (_m, n: string) => `Block ${Number(n) + 1}:`)
+    .replace(/\((\w+)\)/g, (m, kind: string) => ((BLOCK_KINDS as readonly string[]).includes(kind) ? `(${kindLabel(kind as BlockKind)})` : m))
+    .replace(/\btargets?\.(?:\d+\.)?(?=[a-z])/g, "")
+    .replace(/\btargets?\.(\d+)\b/g, (_m, n: string) => `target ${Number(n) + 1}`)
+    .replace(/\b(workSeconds|restSeconds|roundRestSeconds|intervalSeconds|targetMinutes)\b/g, (k: string) => word(k))
+    .replace(/(\w[\w ]*): Too small: expected (?:number|array) to (?:be|have) >=\s?(\S+)/g, "$1 must be at least $2")
+    .replace(/(\w[\w ]*): Invalid input: expected (\w+), received \w+/g, "$1 must be a $2")
+    .replace(/(\w[\w ]*): Invalid input\b/g, "$1 is not valid")
+    .replace(/(\w[\w ]*): Too big: expected (?:number|array) to (?:be|have) <=\s?(\S+)/g, "$1 must be at most $2");
 }
 
 type Applied = { ok: true; doc: WorkoutDoc } | { ok: false; reason: string };
@@ -105,23 +132,47 @@ function itemDetail(block: Block, itemId: string, lib: Library): string | null {
   return line.startsWith(label) ? line.slice(label.length).trim() : line;
 }
 
+/** Any JSON value as short text; never throws (a hostile object with a bad toString reads as "?"). */
+function plain(value: unknown): string {
+  if (value === null || value === undefined) return "none";
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (typeof value === "string") return JSON.stringify(value);
+  if (Array.isArray(value)) return value.map(plain).join(" / ");
+  try {
+    return Object.entries(value as Record<string, unknown>)
+      .map(([k, v]) => `${word(k)} ${plain(v)}`)
+      .join(", ");
+  } catch {
+    return "?";
+  }
+}
+
+/** "8 reps @ 12kg", "30s"; anything that is not a valid target as its fields ("reps -5"). */
 const targetText = (t: unknown): string => {
   const parsed = TargetSchema.safeParse(t);
-  return parsed.success ? formatTarget(parsed.data) : JSON.stringify(t);
+  if (!parsed.success) return plain(t);
+  return isTimed(parsed.data) ? formatTarget(parsed.data) : `${parsed.data.reps} reps${parsed.data.kg === undefined ? "" : ` @ ${parsed.data.kg}kg`}`;
 };
 
-/** A prescription patch in words, for a change that has no before/after: "3 sets, 8 @ 12kg". */
+/** A prescription patch in words, for a change that has no before/after: "3 sets x 8 reps @ 12kg". Never throws. */
 export function prescriptionText(p: Record<string, unknown>): string {
   const parts: string[] = [];
-  for (const [key, value] of Object.entries(p)) {
-    if (key === "sets") parts.push(`${String(value)} sets`);
-    else if (key === "targets" && Array.isArray(value)) parts.push(value.map(targetText).join(" / "));
-    else if (key === "target") parts.push(targetText(value));
+  const { sets, targets, ...rest } = p;
+  const chain = Array.isArray(targets) ? targets.map(targetText).join(" / ") : targets === undefined ? null : `targets ${plain(targets)}`;
+  if (sets !== undefined && typeof sets === "number" && chain && Array.isArray(targets) && targets.length === 1) parts.push(`${sets} sets x ${chain}`);
+  else {
+    if (sets !== undefined) parts.push(typeof sets === "number" ? `${sets} sets` : `sets ${plain(sets)}`);
+    if (chain) parts.push(chain);
+  }
+  for (const [key, value] of Object.entries(rest)) {
+    if (key === "target") parts.push(targetText(value));
     else if (key === "ladder")
       parts.push(
-        value && typeof value === "object" && "top" in value ? `ladder from ${targetText((value as { top: unknown }).top)}, step ${String((value as { step?: unknown }).step)}` : "no ladder",
+        value && typeof value === "object" && !Array.isArray(value)
+          ? `ladder from ${targetText((value as { top?: unknown }).top)}, step ${plain((value as { step?: unknown }).step)}`
+          : "no ladder",
       );
-    else parts.push(`${key} ${JSON.stringify(value)}`);
+    else parts.push(`${word(key)} ${plain(value)}`);
   }
   return parts.join(", ") || "nothing";
 }
@@ -136,11 +187,11 @@ const BLOCK_FIELD_TEXT: Record<BlockNumberField, (v: number) => string> = {
   targetMinutes: (v) => `target ${v} min`,
 };
 
-/** A block patch in words: "rest 90s, 4 rounds". */
+/** A block patch in words: "rest 90s, 4 rounds". Never throws. */
 export function patchText(p: Record<string, unknown>): string {
   return (
     Object.entries(p)
-      .map(([key, value]) => (key in BLOCK_FIELD_TEXT && typeof value === "number" ? BLOCK_FIELD_TEXT[key as BlockNumberField](value) : `${key} ${JSON.stringify(value)}`))
+      .map(([key, value]) => (key in BLOCK_FIELD_TEXT && typeof value === "number" ? BLOCK_FIELD_TEXT[key as BlockNumberField](value) : `${word(key)} ${plain(value)}`))
       .join(", ") || "nothing"
   );
 }
@@ -154,7 +205,16 @@ export function describeOverride(base: WorkoutDoc, override: Override, lib: Libr
   return describeWith(base, override, applyOne(base, override, lib), lib);
 }
 
+/** describeLine, total: a stored override with values nobody expected still gets a line instead of breaking a page. */
 function describeWith(base: WorkoutDoc, override: Override, r: Applied, lib: Library): string {
+  try {
+    return describeLine(base, override, r, lib);
+  } catch {
+    return override.op === "setPrescription" ? `${nameOf(lib, override.for)}: a change that cannot be shown` : `${kindLabel(override.for)} block: a change that cannot be shown`;
+  }
+}
+
+function describeLine(base: WorkoutDoc, override: Override, r: Applied, lib: Library): string {
   if (override.op === "setPrescription") {
     const head = nameOf(lib, override.for);
     if (!r.ok) return `${head}: would set ${prescriptionText(override.prescription)}`;
@@ -164,7 +224,8 @@ function describeWith(base: WorkoutDoc, override: Override, r: Applied, lib: Lib
     return from === to ? `${head}: ${to} (unchanged)` : `${head}: ${from} -> ${to}`;
   }
   const block = base.blocks.find((b) => b.id === override.blockId);
-  const name = block ? blockName(base, block) : `${kindLabel(override.for)} block`;
+  // A stale block override is named by the kind it was written for, not the block's kind now.
+  const name = !block ? `${kindLabel(override.for)} block` : r.ok ? blockName(base, block) : `${block.title ?? blockAt(base, block)} (${kindLabel(override.for)})`;
   if (!r.ok || !block) return `${name}: would set ${patchText(override.patch)}`;
   const after = r.doc.blocks.find((b) => b.id === block.id)!;
   const [from, to] = [summarizeBlock(block, lib)[0], summarizeBlock(after, lib)[0]];

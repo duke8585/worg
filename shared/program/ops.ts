@@ -254,13 +254,20 @@ function applyOne(d: ProgramDoc, op: ProgramOp, created: SlotId[], brought: stri
   }
 }
 
-/** The title "Start a week/section here" proposes: the next unused "Week <n>" (highest + 1), "Section <n>" when no heading is a week. */
-export function nextSectionTitle(sections: readonly { title: string }[]): string {
+/**
+ * The title "Start a week/section here" proposes for a heading that will be the `position`-th (1-based): "Week
+ * <position>" when that title is free, else "Week <highest + 1>" when the new heading comes after every week, else
+ * "New section" (a heading slipped in before existing weeks; renaming them is the person's call). "Section <n>" when no
+ * heading is a week.
+ */
+export function nextSectionTitle(sections: readonly { title: string }[], position: number = sections.length + 1): string {
   const weeks = sections.flatMap((s) => {
     const m = /^Week (\d+)$/.exec(s.title);
     return m ? [Number(m[1])] : [];
   });
-  return sections.length > 0 && weeks.length === 0 ? `Section ${sections.length + 1}` : `Week ${Math.max(0, ...weeks) + 1}`;
+  if (sections.length > 0 && weeks.length === 0) return `Section ${position}`;
+  if (!weeks.includes(position)) return `Week ${position}`;
+  return position > sections.length ? `Week ${Math.max(...weeks) + 1}` : "New section";
 }
 
 /** `overrides` as a slot field: absent when empty. */
