@@ -112,6 +112,11 @@ Goal: a program can be a finite plan ("these 3 workouts, 4 weeks"), annotated pe
 - No fallback to an older workout revision when an override no longer applies (owner asked; decided against): the plan runs the CURRENT published workout minus the broken override, and the breakage is shown. A workout edit is usually deliberate (an exercise dropped for an injury); silently running the old revision would undo it.
 - Overrides apply only to a run started from the program slot (the `from` link). A run started from the workout list stays the plain workout even when it counts toward that slot; its pre-start screen says the slot has program changes.
 - Sessions do not record override values: history knows the slot (tag) and the revision, not the changed numbers of that day. Known limit; no migration.
+- Repointing a slot to another workout clears its overrides (they name the old workout's items) unless the same op sends new ones; the app confirms first.
+- `updateBlock` overrides may only set the kinds' number fields (rounds, restSeconds, roundRestSeconds, minutes, workSeconds, intervalSeconds, targetMinutes). A sets mode, title or kind changes the block's structure (a mode switch rewrites every item's prescription), so it is a workout edit, not an override.
+- Known limit: workout block and item ids are 1 + max, so a deleted item recreated with the same exercise (or a block recreated with the same kind) gets the old id back and inherits its override. The guard catches a different exercise or kind; the narrow same-exercise case is accepted.
+- Known limit: the runner freezes overrides from the snapshot it has. An MCP edit made while the app is open applies once the snapshot refreshes, the same as a workout publish.
+- Moving across sections: a drop right before a section's first slot makes the slot that section's first (`moveSlot` `head: true`). Move up on a section's first slot keeps the order and passes the heading to the next slot (the slot ends the previous section); Move down on a section's last slot makes it the next section's first. When the heading has no other slot to pass to, it is removed, and the app asks first.
 
 ## Owner preferences that constrain design
 - TypeScript, pydantic-style validation (zod here), types encode invariants.

@@ -241,6 +241,16 @@ Program plans, 2026-12-16 (decisions.md "Plans").
 103. The runner freezes the slot's plan (place, notes, overrides applied to the doc) together with the workout, and only once the slot it was started from is resolved (item 93's reload): a program edit or workout publish mid-run changes neither the played doc nor the changes shown. While the slot is unresolved, the runner shows Loading instead of the plain workout.
 104. Section headings in the program page's slot list are `<li>` without `data-sort-id`, so the drag geometry (rows are `:scope > [data-sort-id]`) and the drop index ignore them; they are not draggable.
 
+Program plans fix round, 2026-12-16 (adversarial review and end-to-end test).
+
+105. `applyOverrides` applies each override once and describes it from that same result; MCP caches the results per slot, so markdown, `changes` and warnings reuse one replay. Before, markdown replayed the whole list per override (quadratic, about 96,000 `applyOps` calls for 120 slots x 20 overrides).
+106. get_program returns `overrides` exactly as stored and the computed text beside them (`changes: [{index, describe, status}]`), so Claude can send the list back through `updateSlot` minus one change. Mixing `describe` and `status` into the override objects made the round trip fail the strict schema.
+107. Write warnings are scoped: `edit_program` warns only about overrides the batch added or changed (compared with the doc it applied to), `create_program` about all of its own, and `edit_workout` / `publish_workout` about overrides they newly break (stale on the new doc, applying on the published one). get_program keeps reporting every status.
+108. Reasons and describe lines never show internal ids: guards name the exercise ("Jefferson curl was replaced by Romanian deadlift") and block positions ("Block 2 is now EMOM, not Sets"); an op's own error has its item and block ids replaced by exercise names and "Block n". A change that cannot apply still reads as words ("Jefferson curl: would set 8 @ 12kg", "Sets block: would set rest 90s"). A removed item is "<exercise> was removed from this workout", or, when another entry of that exercise remains, "the <exercise> it was written for was removed (another <exercise> in this workout is a different entry)": the removed entry has no position left to name.
+109. Archived or unpublished slot workouts report every override as not applied with the same reason in the app and MCP ("the workout is archived", "the workout has no published version"), via one `unavailableReason`.
+110. Places carry the section everywhere a slot is named (`placeLabel`: finish chip, confirms, skipped note, MCP warnings, a workout's program uses), and an unlabelled slot inside a section is numbered within it ("Week 2 · #3"). More than three uses of one workout in a program are grouped by label ("C x4").
+111. The drop line and the drop agree: the line before a section's first slot is drawn under its heading, so that drop sends `moveSlot` with `head: true`. Move up/down are one step across a boundary (decisions.md), built on the same option with `to` = the slot's own position.
+
 ## Open questions and risks
 
 1. ~~Published doc by pointer~~ Resolved in synthesis: the row carries `published_doc` (graft 2).
