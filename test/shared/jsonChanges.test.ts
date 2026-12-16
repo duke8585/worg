@@ -1,13 +1,16 @@
 import { expect, it } from "vitest";
 import { jsonChanges } from "../../src/lib/jsonChanges";
 
-it("shows only changed targets, including added and removed values", () => {
-  const before = { items: [{ reps: 10 }, { targets: [{ reps: 8, kg: 8 }, { reps: 0 }] }] };
-  const after = { items: [{ reps: 10 }, { targets: [{ reps: 8, kg: 12, seconds: 5 }] }] };
-  expect(jsonChanges(before, after)).toEqual([
-    { path: "workout.items[1].targets[0].kg", before: 8, after: 12 },
-    { path: "workout.items[1].targets[0].seconds", before: undefined, after: 5 },
-    { path: "workout.items[1].targets[1]", before: { reps: 0 }, after: undefined },
-  ]);
-  expect(jsonChanges(before, structuredClone(before))).toEqual([]);
+it("reconstructs both documents with independent line numbers across folds", () => {
+  const before = { items: Array.from({ length: 10 }, (_, i) => ({ reps: i })) };
+  const after = structuredClone(before);
+  after.items.splice(3, 1, { reps: 20 }, { reps: 25 });
+  const { groups } = jsonChanges(before, after);
+  expect(groups.some(g => g.folded)).toBe(true);
+  for (const side of ["old", "next"] as const) {
+    const lines = groups.flatMap(g => g.lines).filter(line => line[side]);
+    expect(lines.map(line => line[side])).toEqual(lines.map((_, i) => i + 1));
+    expect(lines.map(line => line.text).join("\n")).toBe(JSON.stringify(side === "old" ? before : after, null, 2));
+  }
+  expect(jsonChanges(before, before).groups.map(g => g.folded)).toEqual([false]);
 });

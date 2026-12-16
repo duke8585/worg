@@ -5,11 +5,11 @@ import { signal, useSignal } from "./signal";
 const path = signal(location.pathname + location.search);
 window.addEventListener("popstate", () => path.set(location.pathname + location.search));
 
-export function navigate(to: string, opts: { replace?: boolean } = {}): void {
+export function navigate(to: string, opts: { replace?: boolean; overlay?: boolean } = {}): void {
   if (opts.replace) history.replaceState(null, "", to);
-  else history.pushState(null, "", to);
+  else history.pushState(opts.overlay ? { overlay: true } : null, "", to);
   path.set(to);
-  window.scrollTo(0, 0);
+  if (!opts.overlay) window.scrollTo(0, 0);
 }
 
 export function usePath(): string {
