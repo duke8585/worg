@@ -65,8 +65,7 @@ function Plans() {
         other weeks as copies, each under its own heading. Only the workouts and their labels are copied: notes and program changes stay with week 1. Use <strong>Undo repeat</strong> next to Add to keep week 1 and remove the copies and headings. It stays available after reload while the copies and headings are unchanged. You can also start a heading at any workout from its ⋯ menu ("Start a week/section here"), rename it, give it a note, or remove it.
       </p>
       <p>
-        To move a workout into the next or previous week, use Move up / Move down in its ⋯ menu (one step crosses into the neighbouring week) or drag it: dropping it right under a heading makes it
-        that week's first workout.
+        To move a workout into the next or previous week, use Move up / Move down in its ⋯ menu (one step crosses into the neighbouring week) or drag it: drop above a heading to finish the previous week or below it to start the next. Drag a heading by its grip to change where the week starts. Each week needs at least one workout.
       </p>
       <h3>Notes</h3>
       <p>A workout in a program can carry a short note ("go heavy this week"). It shows under the workout on the program page and before you start it. It is only text; nothing is calculated from it.</p>

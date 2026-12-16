@@ -2530,6 +2530,7 @@ fieldset.chips {
   padding: 0.35rem 0.4rem 0.35rem 0.25rem;
 }
 /* Beats .slot-row.is-next, whose inset bar would replace the lift shadow. */
+.slots .section-head.dragging,
 .slots .slot-row.dragging {
   z-index: 5;
   background: var(--surface);
@@ -2537,7 +2538,7 @@ fieldset.chips {
   box-shadow: var(--shadow-md), 0 0 0 2px var(--accent);
   opacity: 0.96;
 }
-.slot-row.drop-before::before,
+.slots .drop-before::before,
 .rows.slots.drop-end::after {
   content: "";
   display: block;
@@ -2549,7 +2550,7 @@ fieldset.chips {
   background: var(--accent);
   box-shadow: 0 0 0 3px var(--ring);
 }
-.slot-row.drop-before::before {
+.slots .drop-before::before {
   position: absolute;
   left: 0;
   right: 0;
@@ -2611,9 +2612,10 @@ fieldset.chips {
   justify-self: start;
   margin-top: 0.5rem;
 }
-/* A section heading (week) inside the slot list: not a sort row, so drag geometry skips it. */
+
 .slots .section-head {
-  padding: 0.5rem 0.4rem 0.35rem 0.75rem;
+  position: relative;
+  padding: 0.5rem 0.4rem 0.35rem 0.25rem;
   background: var(--accent-soft);
 }
 .section-main {

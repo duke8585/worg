@@ -3,7 +3,7 @@
  * change is live once saved; changes are shared program ops (shared/program/ops.ts) sent through useProgramEdit.
  * An archived program is not in the snapshot: it is fetched and shown with Restore, read-only. Start waits until every
  * edit is saved: the runner checks its slot against the confirmed program, so an unsaved slot would lose its tag.
- * Plans: slots are grouped under their section headings (not sort rows: dragging moves slots only), each slot shows its
+ * Plans: slots are grouped under their section headings, each slot shows its
  * note and its program changes (overrides, authored through MCP) checked against the run list's workout; changes are read-only here.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -12,6 +12,7 @@ import { applyOverrides } from "../../shared/program/overrides";
 import { nextUp, placeLabel, skipReason, slotInSection, workoutName } from "../../shared/program/progress";
 import { lift, useSortDrag } from "../builder/drag";
 import { TextField } from "../builder/fields";
+import { programRows, programDrop } from "../builder/programRows";
 import { Grip } from "../builder/Grip";
 import { programApi } from "../builder/programApi";
 import { nextSectionTitle, repeatedWeekSize } from "../../shared/program/ops";
@@ -112,19 +113,17 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
     [doc],
   );
 
-  // A drop right before a section's first slot (the line shows inside the section) makes the slot that section's first.
-  const onDrop = useCallback(
-    (slotId: string, _list: string, to: number) => {
-      const slot = doc.slots.find((s) => s.id === slotId);
-      if (!slot) return;
-      const target = doc.slots.filter((s) => s !== slot)[to];
-      const head = target !== undefined && (doc.sections ?? []).some((s) => s.from === target.id);
-      if (doc.slots.indexOf(slot) === to && !head) return;
-      if (headingMayGo(slot)) dispatch([{ op: "moveSlot", slotId, to, ...(head ? { head: true } : {}) }]);
-    },
-    [doc, dispatch, headingMayGo],
-  );
-  const { drag, handleProps } = useSortDrag("slots", onDrop);
+  const rows = programRows(doc);
+  const { drag, handleProps } = useSortDrag("slots", (id, _list, index) => {
+    const ops = programDrop(rows, id, index);
+    if (!ops) return alert("Each week needs a workout. Drop the heading directly above a workout, away from other headings.");
+    if (!ops.length) return;
+    const slot = doc.slots.find(s => s.id === id);
+    if (slot && !headingMayGo(slot)) return;
+    setOpen(null);
+    dispatch(ops);
+  });
+  const beforeId = drag && rows.filter(row => row.id !== drag.id)[drag.index]?.id;
 
   /**
    * One step up or down, across a section boundary too: up on a section's first slot leaves the order and passes the
@@ -217,16 +216,17 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
         {doc.slots.length === 0 ? (
           <p className="muted small">No workouts yet.</p>
         ) : (
-          <ol className={`rows slots${drag && drag.index === doc.slots.length - 1 ? " drop-end" : ""}`} data-sort-list="slots:all">
+          <ol className={`rows slots${drag && drag.index === rows.length - 1 ? " drop-end" : ""}`} data-sort-list="slots:all">
             {doc.slots.flatMap((slot, n) => {
               const section = starts.get(slot.id);
-              const head = section ? [<SectionHead key={`sec-${slot.id}`} section={section} open={open === `sec:${slot.id}`} onToggle={() => setOpen(open === `sec:${slot.id}` ? null : `sec:${slot.id}`)} onPatch={(patch) => patchSection(slot.id, patch)} onRemove={() => confirm(`Remove the heading ${section.title}? Its workouts stay where they are.`) && setSections(sections.filter((s) => s.from !== slot.id))} />] : [];
+              const sid = `sec:${slot.id}`;
+              const head = section ? [<li key={sid} data-sort-id={sid} className={`section-head${drag?.id === sid ? " dragging" : ""}${beforeId === sid ? " drop-before" : ""}`} style={lift(drag?.id === sid, drag?.dy ?? 0)}>
+                <SectionHead grip={<Grip label={`Drag ${section.title}`} {...handleProps(sid)} />} section={section} open={open === `sec:${slot.id}`} onToggle={() => setOpen(open === `sec:${slot.id}` ? null : `sec:${slot.id}`)} onPatch={(patch) => patchSection(slot.id, patch)} onRemove={() => confirm(`Remove the heading ${section.title}? Its workouts stay where they are.`) && setSections(sections.filter((s) => s.from !== slot.id))} /></li>] : [];
               const why = skipReason(data.availability, slot.workout);
               const isNext = next.state === "next" && next.slot.id === slot.id;
               const run = data.workouts.find((w) => w.id === slot.workout);
               const dragging = drag?.id === slot.id;
-              // The drop index counts rows without the dragged one, so rows after it sit one lower.
-              const before = drag !== null && !dragging && drag.index === n - (n > doc.slots.findIndex((s) => s.id === drag.id) ? 1 : 0);
+              const before = beforeId === slot.id;
               const changes = slotChanges(data, slot);
               return [
                 ...head,
@@ -418,11 +418,12 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
   );
 }
 
-/** A section heading over its slots: title and note, edited and removed from its own ⋯ panel. Not a sort row. */
-function SectionHead({ section, open, onToggle, onPatch, onRemove }: { section: Section; open: boolean; onToggle: () => void; onPatch: (patch: { title?: string; note?: string | null }) => void; onRemove: () => void }) {
+/** A section heading over its slots: title and note, edited and removed from its own ⋯ panel. */
+function SectionHead({ grip, section, open, onToggle, onPatch, onRemove }: { grip: React.ReactNode; section: Section; open: boolean; onToggle: () => void; onPatch: (patch: { title?: string; note?: string | null }) => void; onRemove: () => void }) {
   return (
-    <li className="section-head">
+    <>
       <div className="section-main">
+        {grip}
         <span className="section-title">
           <strong>{section.title}</strong>
           {section.note && <span className="small muted">{section.note}</span>}
@@ -446,6 +447,6 @@ function SectionHead({ section, open, onToggle, onPatch, onRemove }: { section: 
           </button>
         </div>
       )}
-    </li>
+    </>
   );
 }
