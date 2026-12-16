@@ -87,13 +87,10 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
   const [adding, setAdding] = useState("");
   const name = (workout: string): string => workoutName(data.availability, workout);
 
-  const remove = (slot: Slot): void => {
+  const removalPrompt = (slot: Slot): string => {
     const ran = data.myRuns.some((r) => r.programId === program.id && r.slotId === slot.id);
     const warning = ran ? " Your runs of it stop counting, so your place moves back to your last run of another slot." : "";
-    if (confirm(`Remove ${placeLabel(doc, slot)} · ${name(slot.workout)} from ${doc.name}?${warning}`)) {
-      setOpen(null);
-      dispatch([{ op: "removeSlot", slotId: slot.id }]);
-    }
+    return `Remove ${placeLabel(doc, slot)} · ${name(slot.workout)} from ${doc.name}?${warning}`;
   };
 
   const sections = doc.sections ?? [];
@@ -232,7 +229,7 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
                 ...head,
                 <li
                   key={slot.id}
-                  className={`slot-row${isNext ? " is-next" : ""}${why ? " is-blocked" : ""}${dragging ? " dragging" : ""}${before ? " drop-before" : ""}`}
+                  className={`slot-row${open === slot.id ? " is-open" : ""}${isNext ? " is-next" : ""}${why ? " is-blocked" : ""}${dragging ? " dragging" : ""}${before ? " drop-before" : ""}`}
                   data-sort-id={slot.id}
                   style={lift(dragging, drag?.dy ?? 0)}
                 >
@@ -293,32 +290,38 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
                       </select>
                       <p className="small muted">Changing the workout keeps everyone's place{slot.overrides ? " and removes this slot's changes" : ""}.</p>
                       <div className="slot-move">
-                        <button type="button" disabled={n === 0} onClick={() => moveUp(slot, n)}>
-                          ↑ Move up
+                        <button type="button" aria-label="Move up" disabled={n === 0} onClick={() => moveUp(slot, n)}>
+                          ↑<span>Move up</span>
                         </button>
-                        <button type="button" disabled={n === doc.slots.length - 1} onClick={() => moveDown(slot, n)}>
-                          ↓ Move down
+                        <button type="button" aria-label="Move down" disabled={n === doc.slots.length - 1} onClick={() => moveDown(slot, n)}>
+                          ↓<span>Move down</span>
                         </button>
+                        {run && (
+                          <button
+                            type="button"
+                            className="ghost icon"
+                            title="View workout JSON in a new tab"
+                            aria-label={`View ${name(slot.workout)} JSON in a new tab`}
+                            onClick={() => openWorkoutJson(data, slot, run)}
+                          >
+                            {"{ }"}
+                          </button>
+                        )}
+                        <ConfirmAction
+                          label="Remove"
+                          prompt={removalPrompt(slot)}
+                          confirm="Confirm removal"
+                          onConfirm={async () => {
+                            setOpen(null);
+                            dispatch([{ op: "removeSlot", slotId: slot.id }]);
+                          }}
+                        />
                       </div>
                       {!section && (
                         <button type="button" className="start-section" onClick={() => addSection(slot, n)}>
                           Start a week/section here
                         </button>
                       )}
-                      {run && (
-                        <button
-                          type="button"
-                          className="ghost icon"
-                          title="View workout JSON in a new tab"
-                          aria-label={`View ${name(slot.workout)} JSON in a new tab`}
-                          onClick={() => openWorkoutJson(data, slot, run)}
-                        >
-                          {"{ }"}
-                        </button>
-                      )}
-                      <button type="button" className="danger-ghost" onClick={() => remove(slot)}>
-                        Remove from program
-                      </button>
                     </div>
                   )}
                 </li>,

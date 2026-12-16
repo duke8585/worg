@@ -2556,9 +2556,42 @@ fieldset.chips {
   right: 0;
   top: -2px;
 }
+.slots .slot-row.is-open {
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: var(--radius);
+}
+.slot-row.is-open .slot-edit {
+  container-type: inline-size;
+}
 .slot-move {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 0.5rem;
+}
+.slot-move > button {
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 0.75rem;
+}
+.slot-move > .danger-ghost {
+  margin-left: auto;
+}
+.slot-move > .confirm {
+  flex: 1 0 100%;
+}
+@container (max-width: 27rem) {
+  .slot-move > button[aria-label] span {
+    display: none;
+  }
+  .slot-move > button {
+    padding-inline: 0.5rem;
+  }
+  .slot-move {
+    gap: 0.25rem;
+  }
 }
 .slot-row.is-next {
   box-shadow: inset 3px 0 0 var(--accent);
@@ -2604,7 +2637,7 @@ fieldset.chips {
   gap: 0.25rem;
   padding: 0 0.5rem 0.75rem 0.65rem;
 }
-.slot-edit .danger-ghost {
+.slot-edit > .danger-ghost {
   justify-self: start;
   margin-top: 0.5rem;
 }
