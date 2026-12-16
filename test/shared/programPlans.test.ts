@@ -198,6 +198,7 @@ describe("program plan ops", () => {
   it("slotsText names up to 3 slots by place and groups more by their label in the section", () => {
     expect(slotsText([{ label: "Week 1 · C" }, { label: "Week 2 · C" }])).toBe("Week 1 · C, Week 2 · C");
     expect(slotsText(["Week 1 · C", "Week 2 · C", "Week 3 · C", "Week 4 · C"].map((label) => ({ label })))).toBe("C x4");
+    expect(slotsText([{ label: "Week 2 · A" }, { label: "Week 2 · A" }])).toBe("Week 2 · A x2");
   });
 
   it("markdown shows sections, notes and overrides (raw without a describe function)", () => {

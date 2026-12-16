@@ -205,14 +205,14 @@ export function programsUsing(programs: readonly ProgramRef[], workoutId: string
 
 /**
  * A program's slots for one workout in a line: up to 3 by place ("Week 1 · C, Week 2 · C"), more grouped by their label
- * within the section ("C x4", "A x3, #2 x3").
+ * within the section ("C x4", "A x3, #2 x3"); the same place twice is counted too ("Week 2 · A x2").
  */
 export function slotsText(slots: readonly { label: string }[]): string {
-  if (slots.length <= 3) return slots.map((s) => s.label).join(", ");
+  const short = slots.length > 3;
   const counts = new Map<string, number>();
   for (const s of slots) {
-    const short = s.label.split(" · ").at(-1)!;
-    counts.set(short, (counts.get(short) ?? 0) + 1);
+    const label = short ? s.label.split(" · ").at(-1)! : s.label;
+    counts.set(label, (counts.get(label) ?? 0) + 1);
   }
   return [...counts].map(([label, n]) => (n > 1 ? `${label} x${n}` : label)).join(", ");
 }
