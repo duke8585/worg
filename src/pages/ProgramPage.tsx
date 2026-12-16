@@ -149,7 +149,10 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
         return { from, title: patch.title ?? s.title, ...(note ? { note } : {}) };
       }),
     );
-  const addSection = (slot: Slot): void => setSections([...sections, { from: slot.id, title: nextSectionTitle(sections) }]);
+  const addSection = (slot: Slot, n: number): void => {
+    const before = sections.filter((s) => doc.slots.findIndex((x) => x.id === s.from) < n).length;
+    setSections([...sections, { from: slot.id, title: nextSectionTitle(sections, before + 1) }]);
+  };
   const repeatAsWeeks = (): void => {
     const answer = prompt(`Repeat these ${doc.slots.length} workouts as how many weeks in total? (2 to 12)`, "4");
     if (answer === null) return;
@@ -284,7 +287,7 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
                       </select>
                       <p className="small muted">Changing the workout keeps everyone's place{slot.overrides ? " and removes this slot's changes" : ""}.</p>
                       <div className="slot-move">
-                        <button type="button" disabled={n === 0 && !section} onClick={() => moveUp(slot, n)}>
+                        <button type="button" disabled={n === 0} onClick={() => moveUp(slot, n)}>
                           ↑ Move up
                         </button>
                         <button type="button" disabled={n === doc.slots.length - 1} onClick={() => moveDown(slot, n)}>
@@ -292,7 +295,7 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
                         </button>
                       </div>
                       {!section && (
-                        <button type="button" className="start-section" onClick={() => addSection(slot)}>
+                        <button type="button" className="start-section" onClick={() => addSection(slot, n)}>
                           Start a week/section here
                         </button>
                       )}
