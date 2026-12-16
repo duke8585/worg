@@ -23,7 +23,6 @@ import { NextLine, PlanChanges, SkippedNote, slotChanges, StartLink } from "../c
 import { NoticeBanner, ReloadButton, SavePill, statusOf } from "../components/SaveStatus";
 import { isNewerDoc } from "../lib/api";
 import { daysAgo } from "../lib/format";
-import { RemoveButton } from "../components/RemoveButton";
 import { Link, navigate } from "../lib/router";
 import { knownWorkouts, type ProgramRow, type Snapshot } from "../store/snapshot";
 
@@ -336,10 +335,10 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
                             {"{ }"}
                           </button>
                         )}
-                        <RemoveButton
+                        <ConfirmAction icon
                           label={`Remove ${name(slot.workout)} from program`}
-                          warning={removalPrompt(slot)}
-                          remove={() => {
+                          prompt={removalPrompt(slot)}
+                          onConfirm={() => {
                             setOpen(null);
                             dispatch([{ op: "removeSlot", slotId: slot.id }]);
                           }}
@@ -406,7 +405,7 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
           {weekSize !== undefined && (
             <ConfirmAction label="Undo repeat" disabled={!settled}
               prompt={`Keep the first ${weekSize} workout(s), remove the other ${doc.slots.length - weekSize} slots and clear all week headings? Runs stay in history but removed slots no longer count toward progress.`}
-              confirm="Confirm" onConfirm={async () => {
+              onConfirm={async () => {
                 setOpen(null);
                 dispatch([{ op: "undoRepeat" }]);
               }} />
@@ -452,7 +451,6 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
           <ConfirmAction
             label="Archive program"
             prompt={`Archive ${doc.name}? It disappears from Programs; sessions keep their record. You can restore it from the archive.`}
-            confirm="Archive"
             disabled={busy !== null}
             onConfirm={() => setArchived(true)}
           />
@@ -491,7 +489,7 @@ function SectionHead({ move, invalid, grip, section, open, onToggle, onPatch, on
             maxLength={200}
             onCommit={(note) => onPatch({ note: note.trim() === "" ? null : note })}
           />
-          <RemoveButton label={`Remove ${section.title} heading`} warning={`Remove “${section.title}”${section.note ? " and its note" : ""}? Workouts stay in place.`} remove={onRemove} />
+          <ConfirmAction icon label={`Remove ${section.title} heading`} prompt={`Remove “${section.title}”${section.note ? " and its note" : ""}? Workouts stay in place.`} onConfirm={onRemove} />
         </div>
       )}
     </>

@@ -72,7 +72,7 @@ function Plans() {
       <h3>Program changes</h3>
       <p>
         A workout in a program can change some numbers of its workout for that one run, without copying the workout: "week 2: Jefferson curl 12 kg, burpees as usual". Use MCP to add, edit or remove these changes. The program page lists them under the workout.
-        To inspect the workout with changes applied, open its ⋯ menu and select <code>{"{ }"}</code>. The full-screen comparison shows removed and added JSON lines. Expand unchanged lines for context. Close or go back to return to the same card. To remove a workout or divider, tap its red × and then Confirm.
+        To inspect the workout with changes applied, open its ⋯ menu and select <code>{"{ }"}</code>. The full-screen comparison shows removed and added JSON lines. Expand unchanged lines for context. Close or go back to return to the same card. To remove a workout, divider, block or exercise, tap the red × and then Confirm. Tap elsewhere or wait five seconds to cancel.
       </p>
       <p>
         Changes are applied to the workout as it is now, every time you run it. If the workout was edited since and a change no longer fits (the exercise was removed or swapped, the block

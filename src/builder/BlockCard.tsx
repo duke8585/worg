@@ -3,6 +3,7 @@
  * add/fill buttons. Kind-specific fields and prescriptions come from KIND_EDITORS; everything else here is kind-blind
  * and dispatches the structural ops of shared/workout/ops.ts.
  */
+import { ConfirmAction } from "../components/ConfirmAction";
 import { useState } from "react";
 import { exerciseLabel, type Library } from "../../shared/exercise";
 import { type Block, blockFacets, kindLabel, PALETTE } from "../../shared/kinds/registry";
@@ -54,7 +55,6 @@ export function BlockCard({
 }) {
   const [menu, setMenu] = useState(false);
   const [openItem, setOpenItem] = useState<string | null>(null);
-  const [confirmRemove, setConfirmRemove] = useState(false);
   const editor = editorFor(block);
   const { Fields, ItemPrescription } = editor;
   const name = blockName(block);
@@ -118,21 +118,7 @@ export function BlockCard({
               ))}
             </select>
           </label>
-          {confirmRemove ? (
-            <div className="confirm">
-              <span className="small">Remove this block and its {block.items.length} exercises?</span>
-              <button type="button" className="danger" onClick={() => dispatch([{ op: "removeBlock", blockId: block.id }])}>
-                Remove
-              </button>
-              <button type="button" className="ghost" onClick={() => setConfirmRemove(false)}>
-                Keep
-              </button>
-            </div>
-          ) : (
-            <button type="button" className="danger-ghost" onClick={() => (block.items.length === 0 ? dispatch([{ op: "removeBlock", blockId: block.id }]) : setConfirmRemove(true))}>
-              Remove block
-            </button>
-          )}
+          <ConfirmAction icon label={`Remove block ${blockName(block)}`} onConfirm={() => dispatch([{ op: "removeBlock", blockId: block.id }])} />
         </div>
       )}
       <Fields block={block} dispatch={dispatch} />
@@ -195,9 +181,7 @@ export function BlockCard({
                       )}
                     </select>
                   )}
-                  <button type="button" className="danger-ghost" onClick={() => dispatch([{ op: "removeItem", itemId: item.id }])}>
-                    Remove
-                  </button>
+                  <ConfirmAction icon label={`Remove ${exerciseLabel(lib, item.exercise)}`} onConfirm={() => dispatch([{ op: "removeItem", itemId: item.id }])} />
                 </div>
               )}
             </li>

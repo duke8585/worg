@@ -1,52 +1,48 @@
-/** A destructive action behind an inline confirm: the button opens the prompt, confirm runs `onConfirm`, then it closes. */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-export function ConfirmAction({
-  label,
-  prompt,
-  confirm,
-  cancel = "Cancel",
-  disabled = false,
-  onConfirm,
-}: {
+/** Reserve both labels' space so the second tap hits the same button. */
+export function ConfirmAction({ label, prompt, icon = false, disabled = false, onConfirm }: {
   label: string;
-  prompt: string;
-  confirm: string;
-  cancel?: string;
+  prompt?: string;
+  icon?: boolean;
   disabled?: boolean;
-  onConfirm: () => Promise<void>;
+  onConfirm: () => void | Promise<void>;
 }) {
-  const [open, setOpen] = useState(false);
+  const [armed, setArmed] = useState(false);
   const [busy, setBusy] = useState(false);
-  if (!open) {
-    return (
-      <button type="button" className="danger-ghost" disabled={disabled} onClick={() => setOpen(true)}>
-        {label}
-      </button>
-    );
-  }
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!armed) return;
+    const outside = (e: Event) => {
+      if (!ref.current?.contains(e.target as Node)) setArmed(false);
+    };
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setArmed(false);
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    document.addEventListener("keydown", onEscape);
+    const timer = window.setTimeout(() => setArmed(false), 5000);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+      document.removeEventListener("keydown", onEscape);
+      window.clearTimeout(timer);
+    };
+  }, [armed]);
   return (
-    <div className="confirm">
-      <p className="small">{prompt}</p>
-      <div className="confirm-row">
-        <button
-          type="button"
-          className="danger"
-          disabled={disabled || busy}
-          onClick={() => {
-            setBusy(true);
-            void onConfirm().finally(() => {
-              setBusy(false);
-              setOpen(false);
-            });
-          }}
-        >
-          {confirm}
-        </button>
-        <button type="button" className="ghost" onClick={() => setOpen(false)}>
-          {cancel}
-        </button>
-      </div>
-    </div>
+    <button ref={ref} type="button" disabled={disabled || busy}
+      className={`confirm-chip ${armed ? "danger" : "danger-ghost"}${icon ? " remove-icon" : ""}`}
+      aria-label={armed ? `Confirm: ${label}` : label} aria-description={prompt}
+      onKeyDown={e => { if (e.repeat && e.key === "Enter") e.preventDefault(); }}
+      onClick={async () => {
+        if (!armed) return setArmed(true);
+        setArmed(false);
+        setBusy(true);
+        try { await onConfirm(); } finally { setBusy(false); }
+      }}>
+      <span aria-hidden="true" style={{ visibility: armed ? "hidden" : "visible" }}>{icon ? "×" : label}</span>
+      <span aria-hidden="true" style={{ visibility: armed ? "visible" : "hidden" }}>Confirm</span>
+    </button>
   );
 }

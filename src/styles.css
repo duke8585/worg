@@ -1708,7 +1708,7 @@ fieldset.chips {
   min-height: 2.4rem;
   font-size: 0.875rem;
 }
-.imenu button[aria-label] {
+.imenu button[aria-label]:not(.confirm-chip) {
   min-width: 2.6rem;
   padding: 0;
 }
@@ -2581,7 +2581,7 @@ fieldset.chips {
   flex: 1 0 100%;
 }
 @container (max-width: 27rem) {
-  .slot-move > button[aria-label] span {
+  .slot-move > button:not(.confirm-chip)[aria-label] span {
     display: none;
   }
   .slot-move > button {
@@ -2632,7 +2632,7 @@ fieldset.chips {
   gap: 0.25rem;
   padding: 0 0.5rem 0.75rem 0.65rem;
 }
-.slot-edit > .danger-ghost {
+.slot-edit > .confirm-chip {
   justify-self: start;
   margin-top: 0.5rem;
 }
@@ -2768,13 +2768,16 @@ body:has(.workout-inspector[open]) { overflow: hidden; }
 }
 .diff-line span { text-align: right; padding-right: 0.5ch; }
 .diff-line code { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
-.remove-action {
-  margin-left: auto;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 0.25rem;
+
+button.confirm-chip {
+  font-weight: 650;
+  display: inline-grid;
+  place-items: center;
+  justify-self: start;
+  border-radius: 2rem;
+  min-height: 44px;
+  padding: 0.25rem 0.65rem;
 }
-.remove-action button { min-width: 44px; min-height: 44px; border-radius: 2rem; }
-.remove-action .danger-ghost { font-size: 1.4rem; padding: 0; }
-.remove-action [role=status] { flex-basis: 100%; }
+button.confirm-chip > span { grid-area: 1 / 1; }
+button.confirm-chip.remove-icon > span:first-child { font-size: 1.4rem; line-height: 1; }
+.slot-move > .confirm-chip { margin-left: auto; }

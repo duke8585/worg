@@ -282,8 +282,6 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
                     ? "Discard your changes? The published version stays as it is."
                     : "Discard this workout? It was never published, so it is archived. You can restore it from Drafts."
                 }
-                confirm={published ? "Discard changes" : "Discard workout"}
-                cancel="Keep editing"
                 disabled={busy !== null}
                 onConfirm={onDiscard}
               />
@@ -293,7 +291,6 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
               <ConfirmAction
                 label="Archive workout"
                 prompt={`Archive ${d.name}? It disappears from Workouts and Drafts. You can restore it from the archive.`}
-                confirm="Archive"
                 disabled={busy !== null || locked}
                 onConfirm={onArchive}
               />
