@@ -13,6 +13,7 @@ The dev server runs on **http://localhost:8789** (`vite.config.ts`, strict port)
 
 Then: Workouts -> pick one -> Start workout -> Start. The runner keeps the screen on (Wake Lock where supported) and signals in sound, vibration and a pulse: 3-2-1, a long beep when a clock runs out, a double beep to switch sides; at the end, "Mark done" stores a session (optional comment).
 Or: Programs -> Start under a program runs your next workout of that rotation; marking it done moves you to the following one. Each person keeps their own place, and a run started from the workout list counts when it was your next slot in exactly one program (a removable chip on the finish screen says so).
+A program can also be a plan: weeks as headings ("Repeat as weeks"), a note per workout, and per-slot changes to a workout's numbers (written by Claude through MCP), applied when you start that slot from the program. The seed adds a "3-week plan" that shows all of it, including one change that no longer applies. The in-app help (?) explains plans in plain words.
 
 Checks: `npm test`, `npm run typecheck`, `npm run build`, `npm run lint`.
 

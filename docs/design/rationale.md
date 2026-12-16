@@ -231,6 +231,16 @@ Programs review round 3, 2026-12-15.
 96. A workout conflict applies the whole current row with `setWorkout` (draft flag and published revision together). `setHasDraft` is gone: it advanced the version while keeping the old published revision.
 97. A doc from a newer build offers Reload everywhere, not only in the autosave notice: the builder's publish/discard/archive/restore error, the programs page create, restore and archived list, and the direct fetch of an archived program (which said "No program" before). They share `ReloadButton` with `NoticeBanner`.
 
+Program plans, 2026-12-16 (decisions.md "Plans").
+
+98. Overrides are workout edit ops, not a parallel "patch" language: `applyOverrides` runs `applyOps` with the op minus its guard, so every kind rule (straight needs one target, a ladder generates targets, patch schemas) applies unchanged, and the not-applied reason is the op's own message. The guard (`for`) is what catches a different exercise behind the same item id (`replaceItem` keeps the id), which the op alone would happily apply.
+99. `describeOverride` reuses the kinds' `summarize` lines (the item's line without its exercise label, or the block's settings line) before and after, so "3 x 8 @ 8kg -> 3 x 8 @ 12kg" reads like the rest of the app. `applyOverrides` describes each override against the doc before it, so a later override on the same item shows the earlier one's result as its "before". A guard or op failure falls back to the raw JSON.
+100. Program ops never see workouts: overrides are checked by shape only, and whether one applies is computed at read time against the current published revision (runner, program page, MCP). MCP `create_program`/`edit_program` return `warnings` for the ones that do not apply but never reject the write: an override authored for a draft about to be published is legitimate.
+101. Sections are keyed by their first slot id, not by index, so slot edits elsewhere never move them. `moveSlot` of a section's first slot passes the heading on before the move (the heading stays where it was); a slot moved to just before a section's first slot lands at the end of the previous section. `moveSlot` to its own position is a no-op (it would otherwise pass the heading).
+102. `repeatAsWeeks` copies workout and label only: a note or override is about that one run, and copying "week 1: easy" into every week would be wrong more often than right. It is rejected on a program that already has sections, so it never has to guess how to merge headings.
+103. The runner freezes the slot's plan (place, notes, overrides applied to the doc) together with the workout, and only once the slot it was started from is resolved (item 93's reload): a program edit or workout publish mid-run changes neither the played doc nor the changes shown. While the slot is unresolved, the runner shows Loading instead of the plain workout.
+104. Section headings in the program page's slot list are `<li>` without `data-sort-id`, so the drag geometry (rows are `:scope > [data-sort-id]`) and the drop index ignore them; they are not draggable.
+
 ## Open questions and risks
 
 1. ~~Published doc by pointer~~ Resolved in synthesis: the row carries `published_doc` (graft 2).

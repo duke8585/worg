@@ -2321,6 +2321,13 @@ fieldset.chips {
 .help-card p {
   margin: 0;
 }
+.help-plans {
+  margin-top: 1rem;
+}
+.help-plans h3 {
+  margin: 0.5rem 0 0;
+  font-size: 1rem;
+}
 .strip {
   display: flex;
   gap: 2px;

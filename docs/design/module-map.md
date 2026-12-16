@@ -28,9 +28,10 @@ shared/                         domain logic, imported by Worker and SPA; no I/O
     examples.ts *               Upper A in authoring form (fixture + seed shape)
     demos.ts                    help page examples (one per kind and sets variant) + their in-memory library
   program/
-    doc.ts                      ProgramDoc (slots with never-reused ids) + ProgramDocInput + ProgramTag; readProgramDoc via storedDoc
-    ops.ts                      ProgramOp union, applyProgramOps (pure, all-or-nothing), buildProgramDoc, programToMarkdown
-    progress.ts                 nextUp / whatsNext / tagFor: where a person stands, derived from their tagged runs
+    doc.ts                      ProgramDoc v2 (slots with never-reused ids, note, overrides; sections) + ProgramDocInput + ProgramTag; readProgramDoc via storedDoc
+    ops.ts                      ProgramOp union (incl. setSections, repeatAsWeeks), applyProgramOps (pure, all-or-nothing), buildProgramDoc, programToMarkdown
+    overrides.ts                applyOverrides / describeOverride: a slot's overrides replayed on a workout doc through applyOps, guarded
+    progress.ts                 nextUp / whatsNext / tagFor: where a person stands, derived from their tagged runs; sectionOf, placeLabel
   runner/
     timeline.ts *               Segment/Clock/Cue/Timeline types; compileTimeline via registry
     player.ts *                 pure wall-clock state machine over segments; emits cues
@@ -47,8 +48,9 @@ worker/
   sessions.ts *                 recordSession (insert-once, program tag), listSessions, latestRuns
   mcp.ts *                      tool registrations; descriptions embed kindsReference()
   mcp/tool.ts                   McpContext, ok/fail, annotations shared by the tool modules
-  mcp/programs.ts               registerProgramTools: the six program tools
-  seed.ts                       EB seedExercises (tags -> equipment) + presets -> buildDoc -> publish (source 'seed'); A/B pairs -> programs
+  mcp/programs.ts               registerProgramTools: the six program tools; override status per slot and write warnings
+  seed.ts                       EB seedExercises (tags -> equipment) + presets -> buildDoc -> publish (source 'seed'); A/B pairs -> programs;
+                                a 3-week plan demo (PLAN_WORKOUT, PLAN_PROGRAM)
 
 migrations/
   0001_init.sql *               exercises, workouts, workout_revisions, workout_exercises (derived), sessions
@@ -61,12 +63,12 @@ src/                            SPA (React + idb, like fridge-door)
   builder/useWorkoutDraft.ts *  optimistic applyOps + serialized op batches + conflict reload
   builder/useProgramEdit.ts     the same for programs, smaller: local applyProgramOps, ordered batches, conflict reload
   pages/ProgramsPage.tsx        my next slot per program, most due first, Start
-  pages/ProgramPage.tsx         next for me + the program editor
+  pages/ProgramPage.tsx         next for me + the program editor (section headings, slot notes, program changes)
   components/SaveStatus.tsx     Notice, SaveStatus, statusOf, SavePill, NoticeBanner: shared by both editors
-  components/program.tsx        runHref, NextLine, StartLink, SkippedNote
+  components/program.tsx        runHref, NextLine, StartLink, SkippedNote, slotChanges, PlanChanges
   builder/kindEditors.tsx *     per-kind field editors, mapped type over BlockKind (compile error if missing)
   builder/BlockCard.tsx         generic block chrome: drag, add/remove items, filler buttons
-  runner/RunPage.tsx            renders player.view(); turns cues and taps into signals
+  runner/RunPage.tsx            renders player.view(); turns cues and taps into signals; applies a program slot's overrides
   runner/audio.ts               signals: one envelope per signal drives the beep, vibration and the pulse level
   runner/CuePulse.tsx           radial pulse from the clock, reads audio.ts pulseLevel() each frame
   sw.ts                         service worker: shell cache
