@@ -1,15 +1,54 @@
 /** Program bits the Programs page, the program page and the runner share. */
-import type { ProgramDoc } from "../../shared/program/doc";
-import { type Launch, type NextUp, type SkippedSlot, slotLabel, startOf, workoutName } from "../../shared/program/progress";
+import type { ProgramDoc, Slot } from "../../shared/program/doc";
+import { applyOverrides, notApplied, type OverrideResult, unavailableReason } from "../../shared/program/overrides";
+import { type Launch, type NextUp, placeLabel, type SkippedSlot, skipReason, startOf, workoutName } from "../../shared/program/progress";
 import { Link } from "../lib/router";
 import type { Snapshot } from "../store/snapshot";
+
+/**
+ * A slot's overrides replayed on its workout's published doc in the run list (what a run from the program would play).
+ * A workout outside the run list (archived, unpublished) has nothing to apply them to: every one is not applied, with
+ * the same reason MCP gives.
+ */
+export function slotChanges(data: Snapshot, slot: Slot): OverrideResult[] {
+  if (!slot.overrides) return [];
+  const w = data.workouts.find((x) => x.id === slot.workout);
+  if (w) return applyOverrides(w.doc, slot.overrides, data.library).results;
+  return notApplied(slot.overrides, unavailableReason(skipReason(data.availability, slot.workout) ?? "missing"), data.library);
+}
+
+/**
+ * The slot's program changes, one line each: applied ones as their describe line, not-applied ones flagged with the
+ * reason. `onRemove` adds a remove button per line (the program page); the runner shows them read-only.
+ */
+export function PlanChanges({ results, onRemove }: { results: readonly OverrideResult[]; onRemove?: (index: number) => void }) {
+  if (results.length === 0) return null;
+  return (
+    <ul className="plan-changes small">
+      {results.map((r, k) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: overrides are positional; removing one re-renders the list
+        <li key={k} className={r.ok ? "applied" : "stale"}>
+          <span>
+            {r.describe}
+            {!r.ok && <span className="stale-reason"> Not applied: {r.reason}.</span>}
+          </span>
+          {onRemove && (
+            <button type="button" className="ghost icon" aria-label={`Remove change: ${r.describe}`} onClick={() => onRemove(k)}>
+              ×
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 /** The runner route that fills this slot (the run is tagged with it). */
 export const runHref = (programId: string, launch: Launch): string =>
   `/workouts/${encodeURIComponent(launch.workout.id)}/run?program=${encodeURIComponent(programId)}&slot=${encodeURIComponent(launch.slot.id)}`;
 
 /**
- * Where the person stands, in one line: "Next A Upper A", "Finished.", or why there is nothing to run. `big` is the
+ * Where the person stands, in one line: "Next Week 2 · A Upper A", "Finished.", or why there is nothing to run. `big` is the
  * program page's wording, the card's is shorter.
  */
 export function NextLine({ doc, next, big = false }: { doc: ProgramDoc; next: NextUp; big?: boolean }) {
@@ -17,7 +56,7 @@ export function NextLine({ doc, next, big = false }: { doc: ProgramDoc; next: Ne
     case "next":
       return (
         <span className="next-line">
-          <span className="muted">{big ? "Next for you" : "Next"}</span> <span className="slot-chip">{slotLabel(doc, next.slot)}</span>{" "}
+          <span className="muted">{big ? "Next for you" : "Next"}</span> <span className="slot-chip">{placeLabel(doc, next.slot)}</span>{" "}
           {big ? <strong>{next.workout.name}</strong> : next.workout.name}
         </span>
       );
@@ -58,7 +97,7 @@ export function SkippedNote({ doc, skipped, data }: { doc: ProgramDoc; skipped: 
   if (skipped.length === 0) return null;
   return (
     <span className="small skipped">
-      Skipping {skipped.map((s) => `${slotLabel(doc, s.slot)} · ${workoutName(data.availability, s.slot.workout)} (${s.reason})`).join(", ")}
+      Skipping {skipped.map((s) => `${placeLabel(doc, s.slot)} · ${workoutName(data.availability, s.slot.workout)} (${s.reason})`).join(", ")}
     </span>
   );
 }

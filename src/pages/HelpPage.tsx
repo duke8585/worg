@@ -2,7 +2,8 @@
  * "Block types": one card per block kind and per sets variant, each with its explanation from the shared glossary, a
  * strip drawn by the REAL compiler (compileTimeline over the card's built-in example, shared/workout/demos.ts) and
  * "Try it", which opens the real runner in demo mode. A block whose segments carry a chain (pyramid, drop) shows it as
- * bars (ChainBars) instead. The jump chips are the registry's kinds.
+ * bars (ChainBars) instead. The jump chips are the registry's kinds. Below the cards, plain words on program plans
+ * (weeks, notes, program changes), the one place the app explains them.
  */
 import { useEffect, useMemo } from "react";
 import { GLOSSARY } from "../../shared/glossary";
@@ -36,13 +37,55 @@ export function HelpPage() {
             </button>
           ) : null;
         })}
+        <button type="button" className="chip" onClick={() => jump("plans")}>
+          Program plans
+        </button>
       </nav>
       <ol className="help-cards">
         {cards.map((c, n) => (
           <DemoCard key={c.demo.id} demo={c.demo} doc={c.doc} legend={n === 0} />
         ))}
       </ol>
+      <Plans />
     </div>
+  );
+}
+
+/** Program plans for the people who train: what weeks, notes and program changes are, and when changes apply. */
+function Plans() {
+  return (
+    <section id="plans" className="help-card help-plans">
+      <h2>Program plans: weeks, notes and changes</h2>
+      <p>
+        A program is a list of workouts you do in order. A plan is a program with an end ("After the last workout: Stop"), for example the same three workouts for four weeks.
+      </p>
+      <h3>Weeks</h3>
+      <p>
+        Headings like "Week 1" group the workouts of a program. <strong>Repeat as weeks</strong> (next to Add, while a program has no headings) takes the workouts you have as week 1 and adds the
+        other weeks as copies, each under its own heading. Only the workouts and their labels are copied: notes and program changes stay with week 1. You can also start a heading at any workout from its ⋯ menu ("Start a week/section here"), rename it, give it a note, or remove it.
+      </p>
+      <p>
+        To move a workout into the next or previous week, use Move up / Move down in its ⋯ menu (one step crosses into the neighbouring week) or drag it: dropping it right under a heading makes it
+        that week's first workout.
+      </p>
+      <h3>Notes</h3>
+      <p>A workout in a program can carry a short note ("go heavy this week"). It shows under the workout on the program page and before you start it. It is only text; nothing is calculated from it.</p>
+      <h3>Program changes</h3>
+      <p>
+        A workout in a program can change some numbers of its workout for that one run, without copying the workout: "week 2: Jefferson curl 12 kg, burpees as usual". Claude writes these
+        changes for you (ask it through the MCP connection); the program page lists them under the workout, and the × removes one.
+      </p>
+      <p>
+        Changes are applied to the workout as it is now, every time you run it. If the workout was edited since and a change no longer fits (the exercise was removed or swapped, the block
+        works differently now), that change is skipped and flagged <strong>Not applied</strong>, with the reason. The rest of the changes still apply. Ask Claude to fix it, or
+        remove it. Picking another workout for a slot removes its changes, because they were written for the old one.
+      </p>
+      <p>
+        <strong>Start from the program to get the changes.</strong> The Start button on a program (or the program page) runs the workout with its changes; the screen before Start lists them. A
+        workout started from the workout list runs as it is, even when it counts toward the program.
+      </p>
+      <p className="small muted">Your history records which workout of which program you did, not the changed numbers of that day.</p>
+    </section>
   );
 }
 

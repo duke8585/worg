@@ -9,6 +9,9 @@
 import { type CSSProperties, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from "react";
 import { dropIndex, type ListGeometry, listAt } from "./dropGeometry";
 
+/** Pixels the pointer must travel before a release counts as a drop (pointerdown already sets a drop index). */
+const MIN_TRAVEL = 4;
+
 export type DragState = { id: string; dy: number; list: string; index: number } | null;
 
 /** The style that makes the dragged row follow the pointer. */
@@ -26,7 +29,8 @@ export function useSortDrag(group: string, onDrop: (id: string, list: string, in
     latest.current = d;
     setDragState(d);
   }, []);
-  const session = useRef<{ id: string; row: HTMLElement; startY: number; lists: ListGeometry[]; y: number; raf: number } | null>(null);
+  /** `moved`: the pointer travelled at least MIN_TRAVEL since pointerdown; a tap on the handle never drops. */
+  const session = useRef<{ id: string; row: HTMLElement; startY: number; lists: ListGeometry[]; y: number; raf: number; moved: boolean } | null>(null);
   const onDropRef = useRef(onDrop);
   onDropRef.current = onDrop;
 
@@ -35,6 +39,7 @@ export function useSortDrag(group: string, onDrop: (id: string, list: string, in
     if (!s) return;
     s.y = clientY;
     const y = clientY + window.scrollY;
+    if (Math.abs(y - s.startY) >= MIN_TRAVEL) s.moved = true;
     const list = listAt(s.lists, y);
     if (!list) return;
     setDrag({ id: s.id, dy: y - s.startY, list: list.key, index: dropIndex(list.mids, y) });
@@ -47,7 +52,7 @@ export function useSortDrag(group: string, onDrop: (id: string, list: string, in
     session.current = null;
     const d = latest.current;
     setDrag(null);
-    if (commit && d) onDropRef.current(d.id, d.list, d.index);
+    if (commit && d && s.moved) onDropRef.current(d.id, d.list, d.index);
   }, [setDrag]);
 
   // Autoscroll near the screen edges, so a long workout can be reordered on a phone.
@@ -86,7 +91,7 @@ export function useSortDrag(group: string, onDrop: (id: string, list: string, in
         };
       });
       const row = e.currentTarget.closest<HTMLElement>("[data-sort-id]") ?? e.currentTarget;
-      session.current = { id, row, startY: e.clientY + window.scrollY, lists, y: e.clientY, raf: 0 };
+      session.current = { id, row, startY: e.clientY + window.scrollY, lists, y: e.clientY, raf: 0, moved: false };
       session.current.raf = requestAnimationFrame(tick);
       update(e.clientY);
     },

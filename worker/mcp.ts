@@ -20,7 +20,7 @@ import { EditOpSchema } from "../shared/workout/ops";
 import { ProgramIdSchema } from "../shared/program/doc";
 import { usesText } from "../shared/program/progress";
 import { archiveExercise, createExercise, type ExerciseWrite, getExercise, replaceExercise, unarchiveExercise } from "./exercises";
-import { registerProgramTools } from "./mcp/programs";
+import { overridesBrokenBy, registerProgramTools } from "./mcp/programs";
 import { fail, type McpContext, ok, READ, type ToolResult, WRITE } from "./mcp/tool";
 import { listSessions } from "./sessions";
 import type { WorkoutView, WriteResult } from "./workouts";
@@ -106,6 +106,27 @@ function writeFailure(id: string, r: Exclude<WriteResult, { ok: true }>, lib: Li
           .join("\n")}`,
       );
   }
+}
+
+/**
+ * A successful workout write's result plus `override_warnings`: program overrides the change breaks (overridesBrokenBy).
+ * The write is already committed, so a failure here never turns it into an error: the result says the warnings are missing.
+ */
+async function withOverrideWarnings(res: ToolResult, compute: () => Promise<Record<string, unknown>[]>, when: string): Promise<ToolResult> {
+  if (!res.structuredContent) return res;
+  let broken: Record<string, unknown>[];
+  try {
+    broken = await compute();
+  } catch (e) {
+    console.error("override warnings failed", e);
+    return ok({ ...res.structuredContent, override_warnings_note: "Saved. Whether this change breaks program overrides could not be checked; use get_program on the programs that use this workout." });
+  }
+  if (broken.length === 0) return res;
+  return ok({
+    ...res.structuredContent,
+    override_warnings: broken,
+    override_warnings_note: `${when}, these program changes (slot overrides) no longer apply: runs of those slots skip them and the app shows them as not applied. Fix them with edit_program updateSlot (overrides), or remove them.`,
+  });
 }
 
 async function written(id: string, r: WriteResult, lib: Library, what?: (opIndex: number) => string): Promise<ToolResult> {
@@ -301,14 +322,21 @@ export function createWorgServer(ctx: McpContext): McpServer {
         "- removeItem{itemId}, moveItem{itemId, toBlockId, at?} (keeps the prescription if the target block accepts it, else the target's default), replaceItem{itemId, exercise} (keeps the prescription)",
         "- setPrescription{itemId, prescription}: the kind's item fields, merged over the current ones, e.g. {target: {reps: 10}} (emom/amrap) or {sets: 4, targets: [{reps: 8, kg: 16}]} (straight sets) or {ladder: {top: {reps: 11}, step: 2}} (pyramid/drop: calculates the chain, see the sets kind).",
         'Example: {"id":"upper-a","expected_version":7,"ops":[{"op":"replaceItem","itemId":"i5","exercise":"trx-row"},{"op":"updateBlock","blockId":"b2","patch":{"restSeconds":120}}]}',
-        "To rewrite most of a workout, removeBlock + addBlock in one call. Returns the new version, the ids this batch created, and the draft's markdown.",
+        "To rewrite most of a workout, removeBlock + addBlock in one call. Returns the new version, the ids this batch created, the draft's markdown, and `override_warnings`: program slot overrides the draft would break once published.",
         "",
         kindsReference(),
       ].join("\n"),
       inputSchema: z.object({ id: WorkoutId, expected_version: Version, ops: z.array(EditOpSchema).min(1).max(50) }),
       annotations: WRITE,
     },
-    async ({ id, expected_version, ops }) => written(id, await store.edit(id, expected_version, ops), await library()),
+    async ({ id, expected_version, ops }) => {
+      const [r, lib] = await Promise.all([store.edit(id, expected_version, ops), library()]);
+      const res = await written(id, r, lib);
+      // Program overrides play on the published version: warn about the ones this draft would break once published.
+      if (!r.ok || !r.view.draft || !r.view.published) return res;
+      const { published, draft } = r.view;
+      return withOverrideWarnings(res, async () => overridesBrokenBy(await programs.using(id), id, published.doc, draft.doc, lib), "Once this draft is published");
+    },
   );
   server.registerTool(
     "fill_block",
@@ -324,11 +352,18 @@ export function createWorgServer(ctx: McpContext): McpServer {
     "publish_workout",
     {
       description:
-        "Publish the draft: it becomes the version people run, and a revision is recorded (sessions point at revisions). Fails with a list of problems if the draft is incomplete (e.g. a block without exercises). With no draft this is a no-op that returns the current state.",
+        "Publish the draft: it becomes the version people run, and a revision is recorded (sessions point at revisions). Fails with a list of problems if the draft is incomplete (e.g. a block without exercises). With no draft this is a no-op that returns the current state. `override_warnings` lists program slot overrides this version breaks.",
       inputSchema: z.object({ id: WorkoutId, expected_version: Version }),
       annotations: WRITE,
     },
-    async ({ id, expected_version }) => written(id, await store.publish(id, expected_version), await library()),
+    async ({ id, expected_version }) => {
+      const before = await store.get(id);
+      const [r, lib] = await Promise.all([store.publish(id, expected_version), library()]);
+      const res = await written(id, r, lib);
+      if (!r.ok || !r.view.published || r.view.published.revisionId === before?.published?.revisionId) return res;
+      const after = r.view.published.doc;
+      return withOverrideWarnings(res, async () => overridesBrokenBy(await programs.using(id), id, before?.published?.doc ?? null, after, lib), "Now that this version is published");
+    },
   );
   server.registerTool(
     "discard_draft",

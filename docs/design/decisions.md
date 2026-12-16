@@ -100,7 +100,23 @@ The next abstraction above the workout. "If you feel like training, do the next 
 - Progress is derived per person, never stored: next = the first runnable slot after the last slot that person ran (newest by finish time, then session id). Archived or unpublished workouts' slots are skipped with a visible reason. Runs of removed slots stop counting. A run this device just recorded counts at once and never rolls back after sync.
 - A run started from the workout list counts toward a program when that workout was the person's next slot in exactly one program; the finish screen shows a removable chip "Counts toward <Program> · <slot>".
 - Seed: one program per A/B preset pair.
-- Not now: an advisory per-week count (the rhythm covers the soft schedule), sections/weeks in the builder, collaborative draft state for programs.
+- Not now: an advisory per-week count (the rhythm covers the soft schedule), collaborative draft state for programs. (Sections/weeks: see Plans below.)
+
+### Plans: weeks, slot notes, overrides (owner, 2026-12-16)
+
+Goal: a program can be a finite plan ("these 3 workouts, 4 weeks"), annotated per week and per slot, and a slot can change numbers of its workout for that one run ("week 2: Jefferson curl 12 kg, burpees untouched") without copying the workout.
+- ProgramDoc schemaVersion 2. The upcast from 1 is the identity (all new fields are optional); the bump makes an older SPA build prompt to reload instead of failing `.strict()`.
+- Sections: `sections?: [{from: slotId, title, note?}]`. A section runs from its `from` slot to the slot before the next section's; slots before the first belong to none. Every `from` names a slot, at most one section per slot, ordered by slot position (the ops keep them sorted). `setSections` replaces them; `repeatAsWeeks{times, title}` takes the current slots as week 1 and appends copies (workout and label only) with "Week 1".."Week N" headings. Removing or moving a section's first slot passes the heading to the slot that followed it (or drops it when there is none, or that slot starts another section), so a header stays where it was.
+- Slot `note`: free text (max 200) shown with the slot and in the runner. Never computed on.
+- Slot `overrides`: a whitelisted subset of the workout's own edit ops (`setPrescription`, `updateBlock`) plus a guard `for` (the item's exercise id, the block's kind when the override was written). `applyOverrides` (shared/program/overrides.ts) replays them in order on the workout through `applyOps`; a failed guard or op skips that override with a reason and keeps the doc as it was before it. kg is only ever set, never calculated. Authoring is through MCP; the app shows them, applies them, flags broken ones and lets you remove them.
+- No fallback to an older workout revision when an override no longer applies (owner asked; decided against): the plan runs the CURRENT published workout minus the broken override, and the breakage is shown. A workout edit is usually deliberate (an exercise dropped for an injury); silently running the old revision would undo it.
+- Overrides apply only to a run started from the program slot (the `from` link). A run started from the workout list stays the plain workout even when it counts toward that slot; its pre-start screen says the slot has program changes.
+- Sessions do not record override values: history knows the slot (tag) and the revision, not the changed numbers of that day. Known limit; no migration.
+- Repointing a slot to another workout clears its overrides (they name the old workout's items) unless the same op sends new ones; the app confirms first.
+- `updateBlock` overrides may only set the kinds' number fields (rounds, restSeconds, roundRestSeconds, minutes, workSeconds, intervalSeconds, targetMinutes). A sets mode, title or kind changes the block's structure (a mode switch rewrites every item's prescription), so it is a workout edit, not an override.
+- Known limit: workout block and item ids are 1 + max, so a deleted item recreated with the same exercise (or a block recreated with the same kind) gets the old id back and inherits its override. The guard catches a different exercise or kind; the narrow same-exercise case is accepted.
+- Known limit: the runner freezes overrides from the snapshot it has. An MCP edit made while the app is open applies once the snapshot refreshes, the same as a workout publish.
+- Moving across sections: a drop right before a section's first slot makes the slot that section's first (`moveSlot` `head: true`). Move up on a section's first slot keeps the order and passes the heading to the next slot (the slot ends the previous section); Move down on a section's last slot makes it the next section's first. When the heading has no other slot to pass to, it is removed, and the app asks first.
 
 ## Owner preferences that constrain design
 - TypeScript, pydantic-style validation (zod here), types encode invariants.
