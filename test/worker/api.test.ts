@@ -540,7 +540,7 @@ describe("MCP", () => {
     const wrong = { op: "setPrescription", itemId: "i5", for: "push-up", prescription: { targets: [{ reps: 10 }] } };
     const e = await tool(alice, "edit_program", { id: "plan", expected_version: 1, ops: [{ op: "updateSlot", slotId: "s1", overrides: [wrong] }] });
     expect(e.isError).toBeFalsy();
-    expect(e.data).toMatchObject({ version: 2, warnings: [{ slot: "s1", place: "Week 1 · #1", change: 0, status: "stale: Push-up was replaced by trx face pull" }] });
+    expect(e.data).toMatchObject({ version: 2, warnings: [{ slot: "s1", place: "Week 1 · #1", change: 0, status: "stale: written for Push-up, but that item is trx face pull" }] });
     expect(e.data.warnings_note).toContain("get_workout");
     // A later write that does not touch it: no warning, though get_program still shows it stale.
     const later = await tool(alice, "edit_program", { id: "plan", expected_version: 2, ops: [{ op: "setMeta", rhythm: "Mon, Thu" }] });
@@ -556,7 +556,7 @@ describe("MCP", () => {
     // A workout edit that breaks the good override warns in edit_workout (draft) and publish_workout.
     const ew = await tool(alice, "edit_workout", { id: "upper-a", expected_version: 2, ops: [{ op: "removeItem", itemId: "i4" }] });
     expect(ew.data.override_warnings).toEqual([
-      { program: "plan", program_name: "Plan", slot: "s2", place: "Week 2 · #1", change: 0, describe: "DB floor press: would set 8 @ 18kg", reason: "DB floor press was removed from this workout" },
+      { program: "plan", program_name: "Plan", slot: "s2", place: "Week 2 · #1", change: 0, describe: "DB floor press: would set 8 reps @ 18kg", reason: "DB floor press was removed from this workout" },
     ]);
     const pw = await tool(alice, "publish_workout", { id: "upper-a", expected_version: 3 });
     expect(pw.data.override_warnings).toMatchObject([{ program: "plan", slot: "s2", reason: "DB floor press was removed from this workout" }]);
@@ -564,6 +564,27 @@ describe("MCP", () => {
     const g = await tool(alice, "get_program", { id: "plan" });
     expect(g.data.slots[1].changes[0].status).toBe("stale: DB floor press was removed from this workout");
     expect(g.data.markdown).toContain("(stale: DB floor press was removed from this workout)");
+    // Hostile stored values: get_program still answers, in words.
+    const hostile = [
+      { op: "setPrescription", itemId: "i5", for: "trx-face-pull", prescription: { sets: { toString: 1, valueOf: 1 }, targets: [null, { reps: -5 }] } },
+      { op: "updateBlock", blockId: "b1", for: "timed", patch: { workSeconds: -1 } },
+    ];
+    // (The round trip above changed nothing, so the version is still 3.)
+    const h = await tool(alice, "edit_program", { id: "plan", expected_version: 3, ops: [{ op: "updateSlot", slotId: "s1", overrides: hostile }] });
+    expect(h.isError).toBeFalsy();
+    const hg = await tool(alice, "get_program", { id: "plan" });
+    expect(hg.data.slots[0].overrides).toEqual(hostile);
+    expect(hg.data.slots[0].changes.map((c: { status: string }) => c.status)).toEqual([
+      "stale: trx face pull (Sets): sets must be a number; target 1 is not valid; reps must be at least 1",
+      "stale: Block 1 (Intervals): work time must be at least 5",
+    ]);
+    expect(hg.data.markdown).toContain("would set work -1s");
+    // A repoint clears the slot's overrides, and the result says so.
+    await tool(alice, "create_workout", { workout: { name: "Upper B", blocks: [{ kind: "emom", items: ["pull-up"] }] } });
+    const rp = await tool(alice, "edit_program", { id: "plan", expected_version: 4, ops: [{ op: "updateSlot", slotId: "s1", workout: "upper-b" }] });
+    expect(rp.data.cleared_overrides).toEqual([{ slot: "s1", place: "Week 1 · #1", was_workout: "upper-a", workout: "upper-b", dropped: 2 }]);
+    expect(rp.data.slots[0].overrides).toBeUndefined();
+
     // Archived: every override reports the archive, as the app does.
     await tool(alice, "archive_workout", { id: "upper-a", expected_version: 4 });
     expect((await tool(alice, "get_program", { id: "plan" })).data.slots[1].changes[0].status).toBe("stale: the workout is archived");

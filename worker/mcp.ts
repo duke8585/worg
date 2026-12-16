@@ -108,9 +108,20 @@ function writeFailure(id: string, r: Exclude<WriteResult, { ok: true }>, lib: Li
   }
 }
 
-/** A successful workout write's result plus `override_warnings`: program overrides the change breaks (overridesBrokenBy). */
-function withOverrideWarnings(res: ToolResult, broken: Record<string, unknown>[], when: string): ToolResult {
-  if (broken.length === 0 || !res.structuredContent) return res;
+/**
+ * A successful workout write's result plus `override_warnings`: program overrides the change breaks (overridesBrokenBy).
+ * The write is already committed, so a failure here never turns it into an error: the result says the warnings are missing.
+ */
+async function withOverrideWarnings(res: ToolResult, compute: () => Promise<Record<string, unknown>[]>, when: string): Promise<ToolResult> {
+  if (!res.structuredContent) return res;
+  let broken: Record<string, unknown>[];
+  try {
+    broken = await compute();
+  } catch (e) {
+    console.error("override warnings failed", e);
+    return ok({ ...res.structuredContent, override_warnings_note: "Saved. Whether this change breaks program overrides could not be checked; use get_program on the programs that use this workout." });
+  }
+  if (broken.length === 0) return res;
   return ok({
     ...res.structuredContent,
     override_warnings: broken,
@@ -323,7 +334,8 @@ export function createWorgServer(ctx: McpContext): McpServer {
       const res = await written(id, r, lib);
       // Program overrides play on the published version: warn about the ones this draft would break once published.
       if (!r.ok || !r.view.draft || !r.view.published) return res;
-      return withOverrideWarnings(res, overridesBrokenBy(await programs.list(), id, r.view.published.doc, r.view.draft.doc, lib), "Once this draft is published");
+      const { published, draft } = r.view;
+      return withOverrideWarnings(res, async () => overridesBrokenBy(await programs.using(id), id, published.doc, draft.doc, lib), "Once this draft is published");
     },
   );
   server.registerTool(
@@ -349,7 +361,8 @@ export function createWorgServer(ctx: McpContext): McpServer {
       const [r, lib] = await Promise.all([store.publish(id, expected_version), library()]);
       const res = await written(id, r, lib);
       if (!r.ok || !r.view.published || r.view.published.revisionId === before?.published?.revisionId) return res;
-      return withOverrideWarnings(res, overridesBrokenBy(await programs.list(), id, before?.published?.doc ?? null, r.view.published.doc, lib), "Now that this version is published");
+      const after = r.view.published.doc;
+      return withOverrideWarnings(res, async () => overridesBrokenBy(await programs.using(id), id, before?.published?.doc ?? null, after, lib), "Now that this version is published");
     },
   );
   server.registerTool(

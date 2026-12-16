@@ -39,7 +39,9 @@ export type ProgramStore = {
   get(id: string): Promise<ProgramView | null>;
   /** Live programs by name; archived ones too with includeArchived. */
   list(filter?: { includeArchived?: boolean }): Promise<ProgramView[]>;
-  /** Live programs with a slot pointing at `workoutId` (in memory: programs are few and tiny). */
+  /** Live programs with a slot pointing at `workoutId`, filtered in SQL (one query; other programs are not parsed). */
+  using(workoutId: string): Promise<ProgramView[]>;
+  /** The same as uses: which programs and slots. */
   usedBy(workoutId: string): Promise<ProgramUse[]>;
   /** Live at once: there is no draft layer. Id = free slug of the name, like workouts. */
   create(input: ProgramDocInput): Promise<ProgramWrite>;
@@ -105,6 +107,14 @@ export function programStore(db: D1Database, actor: Actor, knownWorkouts: () => 
     return results.map(toView).sort(byProgramName);
   };
 
+  const using = async (workoutId: string): Promise<ProgramView[]> => {
+    const { results } = await db
+      .prepare("SELECT * FROM programs WHERE archived_at IS NULL AND EXISTS (SELECT 1 FROM json_each(doc, '$.slots') WHERE json_extract(value, '$.workout') = ?1)")
+      .bind(workoutId)
+      .all<Row>();
+    return results.map(toView).sort(byProgramName);
+  };
+
   /** One guarded UPDATE answering with the row it wrote; on a lost race, a conflict carrying the current row. */
   async function write(id: string, expectedVersion: number, set: string, binds: unknown[]): Promise<ProgramWrite & ({ ok: true } | { reason: "conflict" | "not_found" })> {
     const written = await db
@@ -129,8 +139,10 @@ export function programStore(db: D1Database, actor: Actor, knownWorkouts: () => 
     get,
     list,
 
+    using,
+
     async usedBy(workoutId) {
-      return programsUsing(await list(), workoutId);
+      return programsUsing(await using(workoutId), workoutId);
     },
 
     async create(input) {

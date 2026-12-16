@@ -40,6 +40,16 @@ function warningsOf(doc: ProgramDoc, checks: Checks, fresh: (slot: Slot, k: numb
   );
 }
 
+/** Slots this edit repointed to another workout, whose overrides were cleared by it (ops.ts updateSlot). */
+function clearedByRepoint(before: ProgramDoc, after: ProgramDoc): Record<string, unknown>[] {
+  const was = new Map(before.slots.map((s) => [s.id, s]));
+  return after.slots.flatMap((slot) => {
+    const b = was.get(slot.id);
+    if (!b?.overrides || b.workout === slot.workout || slot.overrides) return [];
+    return [{ slot: slot.id, place: placeLabel(after, slot), was_workout: b.workout, workout: slot.workout, dropped: b.overrides.length }];
+  });
+}
+
 /** `fresh` for an edit: an override is new when its slot did not have it before (or the slot now plays another workout). */
 function freshSince(before: ProgramDoc | null): (slot: Slot, k: number) => boolean {
   if (!before) return () => true;
@@ -307,7 +317,15 @@ export function registerProgramTools(server: McpServer, { db, user, store, progr
     async ({ id, expected_version, ops }) => {
       // The doc this edit applies to (a different version conflicts below anyway), to warn only about what it wrote.
       const before = await programs.get(id);
-      return programWritten(id, await programs.edit(id, expected_version, ops), undefined, freshSince(before?.doc ?? null));
+      const r = await programs.edit(id, expected_version, ops);
+      const res = await programWritten(id, r, undefined, freshSince(before?.doc ?? null));
+      const cleared = r.ok && before ? clearedByRepoint(before.doc, r.view.doc) : [];
+      if (cleared.length === 0 || !res.structuredContent) return res;
+      return ok({
+        ...res.structuredContent,
+        cleared_overrides: cleared,
+        cleared_note: "These slots now play another workout, so their changes (written for the old workout's items) were removed. Add new ones with updateSlot overrides if needed.",
+      });
     },
   );
   server.registerTool(
