@@ -1,10 +1,10 @@
 /** Program plans: schemaVersion 2 (sections, slot notes, overrides), their ops, and overrides replayed on a workout. */
 import { describe, expect, it } from "vitest";
 import { libraryOf } from "../../shared/exercise";
-import { type Override, type ProgramDoc, ProgramDocSchema, readProgramDoc } from "../../shared/program/doc";
-import { applyProgramOps, buildProgramDoc, type ProgramOp, ProgramOpSchema, programToMarkdown } from "../../shared/program/ops";
+import { type Override, OverrideSchema, type ProgramDoc, ProgramDocSchema, readProgramDoc } from "../../shared/program/doc";
+import { applyProgramOps, buildProgramDoc, nextSectionTitle, type ProgramOp, ProgramOpSchema, programToMarkdown } from "../../shared/program/ops";
 import { applyOverrides, describeOverride } from "../../shared/program/overrides";
-import { placeLabel, sectionOf } from "../../shared/program/progress";
+import { placeLabel, sectionOf, slotsText } from "../../shared/program/progress";
 import type { WorkoutDoc } from "../../shared/workout/doc";
 import { applyOps, buildDoc, type EditOp } from "../../shared/workout/ops";
 import { bid, exercise, iid, xid } from "./fixtures";
@@ -101,7 +101,8 @@ describe("program plan ops", () => {
       { id: "s6", workout: "b" },
     ]);
     expect(sections(r.doc)).toEqual(["s1 Week 1", "s3 Week 2", "s5 Week 3"]);
-    expect(placeLabel(r.doc, r.doc.slots[3]!)).toBe("Week 2 · slot 4");
+    // Unlabelled slots number within their section.
+    expect(placeLabel(r.doc, r.doc.slots[3]!)).toBe("Week 2 · #2");
     expect(placeLabel(r.doc, r.doc.slots[2]!)).toBe("Week 2 · A");
   });
 
@@ -141,11 +142,69 @@ describe("program plan ops", () => {
     expect(edit(doc, { op: "moveSlot", slotId: "s3", to: 2 })).toEqual(doc);
   });
 
+  it("repointing a slot to another workout clears its overrides, unless the same op sends new ones", () => {
+    const o = setRx("i1", "burpee", { targets: [{ reps: 12 }] });
+    const doc = edit(build(["a"]), { op: "updateSlot", slotId: "s1", note: "n", overrides: [o] });
+    expect(edit(doc, { op: "updateSlot", slotId: "s1", workout: "b" }).slots[0]).toEqual({ id: "s1", workout: "b", note: "n" });
+    expect(edit(doc, { op: "updateSlot", slotId: "s1", workout: "a" }).slots[0]).toMatchObject({ overrides: [o] });
+    expect(edit(doc, { op: "updateSlot", slotId: "s1", workout: "b", overrides: [o] }).slots[0]).toMatchObject({ workout: "b", overrides: [o] });
+  });
+
+  it("an updateBlock override may only set the kinds' number fields", () => {
+    const ok = { op: "updateBlock", blockId: "b1", for: "sets", patch: { restSeconds: 90, rounds: 2 } };
+    expect(OverrideSchema.safeParse(ok).success).toBe(true);
+    const mode = OverrideSchema.safeParse({ ...ok, patch: { mode: "drop" } });
+    expect(mode.success).toBe(false);
+    expect(mode.error?.issues[0]?.message).toContain('"mode" changes the block itself, so edit the workout instead');
+    expect(OverrideSchema.safeParse({ ...ok, patch: {} }).success).toBe(false);
+    expect(OverrideSchema.safeParse({ ...ok, patch: { title: "x" } }).success).toBe(false);
+    expect(rejected(build(["a"]), { op: "updateSlot", slotId: "s1", overrides: [{ ...ok, patch: { mode: "drop" } }] })).toContain("edit the workout instead");
+  });
+
+  it("moveSlot head: dropped before a section's first slot it becomes that section's first; in place it changes only the section", () => {
+    // W1: s1 s2 | W2: s3 s4
+    const doc = edit(build(["a", "b", "c", "a"]), { op: "setSections", sections: [{ from: "s1", title: "W1" }, { from: "s3", title: "W2" }] });
+    // s1 dropped right before s3 (index 1 of the list without s1), onto W2's top: W2 now starts at s1, W1 at s2.
+    const dropped = edit(doc, { op: "moveSlot", slotId: "s1", to: 1, head: true });
+    expect(dropped.slots.map((s) => s.id)).toEqual(["s2", "s1", "s3", "s4"]);
+    expect(sections(dropped)).toEqual(["s2 W1", "s1 W2"]);
+    // Without head the same drop joins the end of W1.
+    expect(sections(edit(doc, { op: "moveSlot", slotId: "s1", to: 1 }))).toEqual(["s2 W1", "s3 W2"]);
+    // Move down on W1's last slot (s2): order unchanged, W2 now starts at s2.
+    const down = edit(doc, { op: "moveSlot", slotId: "s2", to: 1, head: true });
+    expect(down.slots.map((s) => s.id)).toEqual(["s1", "s2", "s3", "s4"]);
+    expect(sections(down)).toEqual(["s1 W1", "s2 W2"]);
+    // Move up on W2's first slot (s3): order unchanged, the heading passes to s4 and s3 ends W1.
+    const up = edit(doc, { op: "moveSlot", slotId: "s3", to: 2, head: false });
+    expect(up.slots.map((s) => s.id)).toEqual(["s1", "s2", "s3", "s4"]);
+    expect(sections(up)).toEqual(["s1 W1", "s4 W2"]);
+    // Move up on a section's only slot: the heading has nowhere to go and is dropped (the app asks first).
+    expect(sections(edit(up, { op: "moveSlot", slotId: "s4", to: 3, head: false }))).toEqual(["s1 W1"]);
+    // Move up onto a section's first slot (s4 up past s3 in W2): s4 becomes W2's first.
+    const intoTop = edit(doc, { op: "moveSlot", slotId: "s4", to: 2, head: true });
+    expect(intoTop.slots.map((s) => s.id)).toEqual(["s1", "s2", "s4", "s3"]);
+    expect(sections(intoTop)).toEqual(["s1 W1", "s4 W2"]);
+    // head true in place on a section's own first slot changes nothing.
+    expect(edit(doc, { op: "moveSlot", slotId: "s3", to: 2, head: true })).toEqual(doc);
+  });
+
+  it("nextSectionTitle proposes the next unused week, or a numbered section", () => {
+    expect(nextSectionTitle([])).toBe("Week 1");
+    expect(nextSectionTitle([{ title: "Week 1" }, { title: "Week 3" }])).toBe("Week 4");
+    expect(nextSectionTitle([{ title: "Week 2" }, { title: "Deload" }])).toBe("Week 3");
+    expect(nextSectionTitle([{ title: "Base" }, { title: "Peak" }])).toBe("Section 3");
+  });
+
+  it("slotsText names up to 3 slots by place and groups more by their label in the section", () => {
+    expect(slotsText([{ label: "Week 1 · C" }, { label: "Week 2 · C" }])).toBe("Week 1 · C, Week 2 · C");
+    expect(slotsText(["Week 1 · C", "Week 2 · C", "Week 3 · C", "Week 4 · C"].map((label) => ({ label })))).toBe("C x4");
+  });
+
   it("markdown shows sections, notes and overrides (raw without a describe function)", () => {
     const o = setRx("i2", "jefferson-curl", { targets: [{ reps: 8, kg: 12 }] });
     const doc = edit(build(["a", "b"]), { op: "repeatAsWeeks", times: 2, title: "Week" }, { op: "updateSlot", slotId: "s3", note: "heavier", overrides: [o] });
     const md = programToMarkdown(doc, (id) => id.toUpperCase());
-    expect(md).toContain("## Week 1");
+    expect(md).toContain("mode: once\n\n## Week 1\n1. [s1]");
     expect(md).toContain("## Week 2\n3. [s3] A (a)\n   note: heavier\n   change 1: {");
     expect(programToMarkdown(doc, (id) => id, () => "Jefferson curl: 3 x 8 @ 8kg -> 3 x 8 @ 12kg (applies)")).toContain("   change 1: Jefferson curl: 3 x 8 @ 8kg -> 3 x 8 @ 12kg (applies)");
   });
@@ -198,12 +257,18 @@ describe("applyOverrides", () => {
     const gone = wEdit(workout(), { op: "removeItem", itemId: iid("i2") });
     expect(applyOverrides(gone, [HEAVIER], LIB)).toEqual({
       doc: gone,
-      results: [{ override: HEAVIER, ok: false, reason: "Jefferson curl is no longer in this workout (item i2 is gone)", describe: expect.any(String) }],
+      results: [{ override: HEAVIER, ok: false, reason: "Jefferson curl was removed from this workout", describe: "Jefferson curl: would set 8 @ 12kg" }],
     });
+    // Another Jefferson curl entry in the workout is not the one the override was written for.
+    const two = wEdit(workout(), { op: "addItems", blockId: bid("b1"), exercises: [xid("jefferson-curl")] }, { op: "removeItem", itemId: iid("i2") });
+    expect(applyOverrides(two, [HEAVIER], LIB).results[0]).toMatchObject({ ok: false, reason: expect.stringContaining("another Jefferson curl in this workout is a different entry") });
+    // Known limit (decisions.md): item ids are 1 + max, so a recreated item with the same exercise gets i2 back and inherits the override.
+    const recreated = wEdit(gone, { op: "addItems", blockId: bid("b1"), exercises: [xid("jefferson-curl")] });
+    expect(applyOverrides(recreated, [HEAVIER], LIB).results[0]!.ok).toBe(true);
     const swapped = wEdit(workout(), { op: "replaceItem", itemId: iid("i2"), exercise: xid("db-romanian-deadlift") });
     const r = applyOverrides(swapped, [HEAVIER], LIB);
     expect(r.doc).toEqual(swapped);
-    expect(r.results[0]).toMatchObject({ ok: false, reason: "item i2 is now Romanian deadlift, not Jefferson curl" });
+    expect(r.results[0]).toMatchObject({ ok: false, reason: "Jefferson curl was replaced by Romanian deadlift" });
   });
 
   it("updateBlock applies to its kind and is stale once the block has another kind", () => {
@@ -211,7 +276,9 @@ describe("applyOverrides", () => {
     const applied = applyOverrides(workout(), [rest], LIB);
     expect(applied.results[0]).toEqual({ override: rest, ok: true, describe: "Block 1 (Sets): superset, rest 60s -> superset, rest 90s" });
     const emom = wEdit(workout(), { op: "changeKind", blockId: bid("b1"), kind: "emom" });
-    expect(applyOverrides(emom, [rest], LIB).results[0]).toMatchObject({ ok: false, reason: "block b1 is no longer Sets (now EMOM)" });
+    expect(applyOverrides(emom, [rest], LIB).results[0]).toMatchObject({ ok: false, reason: "Block 1 is now EMOM, not Sets", describe: "Block 1 (EMOM): would set rest 90s" });
+    const gone = wEdit(workout(), { op: "removeBlock", blockId: bid("b1") });
+    expect(applyOverrides(gone, [rest], LIB).results[0]).toMatchObject({ ok: false, reason: "the Sets block it was written for was removed", describe: "Sets block: would set rest 90s" });
   });
 
   it("a prescription the kind rejects is stale with the op's own message", () => {
@@ -219,7 +286,9 @@ describe("applyOverrides", () => {
     const r = applyOverrides(workout(), [two], LIB);
     expect(r.doc).toEqual(workout());
     expect(r.results[0]).toMatchObject({ ok: false, reason: expect.stringContaining("straight needs exactly one target") });
-    expect(describeOverride(workout(), two, LIB)).toBe('Jefferson curl: {"targets":[{"reps":8},{"reps":6}]}');
+    // Reasons and describe lines name exercises and block positions, never internal ids.
+    expect(r.results[0]).toMatchObject({ reason: expect.not.stringMatching(/\b[ib][0-9]+\b/) });
+    expect(describeOverride(workout(), two, LIB)).toBe("Jefferson curl: would set 8 / 6");
   });
 
   it("applies in order (a later override sees the earlier one), skips a broken one between, never throws", () => {

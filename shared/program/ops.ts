@@ -55,10 +55,17 @@ export const ProgramOpSchema = z.discriminatedUnion("op", [
   /** Also "repeat these weeks": the same workout ids again, each slot getting a fresh id. */
   z.object({ op: z.literal("addSlots"), slots: z.array(SlotInputSchema).min(1).max(MAX_SLOTS), at: At }),
   z.object({ op: z.literal("removeSlot"), slotId: SlotIdSchema }),
-  z.object({ op: z.literal("moveSlot"), slotId: SlotIdSchema, to: z.number().int().min(0) }),
+  /**
+   * `head` decides section membership at the drop point (also without moving: `to` = its own position). true: the slot
+   * becomes the first slot of the section that starts right after it. false: the slot stops being a section's first
+   * slot (the heading passes to the slot after it). Absent: a moved slot passes its heading on and joins whatever
+   * section it lands in.
+   */
+  z.object({ op: z.literal("moveSlot"), slotId: SlotIdSchema, to: z.number().int().min(0), head: z.boolean().optional() }),
   /**
    * Repointing keeps the slot id, so "use Upper A v2 in this slot" loses nobody's place. `null` clears label or note;
-   * `overrides` replaces the slot's list ([] or null clears it).
+   * `overrides` replaces the slot's list ([] or null clears it). Repointing to another workout clears the overrides
+   * (they were written for the old workout's items) unless the same op sends new ones.
    */
   z.object({
     op: z.literal("updateSlot"),
@@ -193,9 +200,13 @@ function applyOne(d: ProgramDoc, op: ProgramOp, created: SlotId[], brought: stri
       const slot = findSlot(d, op.slotId);
       const rest = d.slots.filter((s) => s !== slot);
       const n = clamp(op.to, rest.length);
-      if (n === d.slots.indexOf(slot)) return d;
+      if (n === d.slots.indexOf(slot) && op.head === undefined) return d;
       // The header stays put: a section starting at the moved slot now starts at the slot that followed it.
-      return { ...passSection(d, slot.id), slots: [...rest.slice(0, n), slot, ...rest.slice(n)] };
+      const moved: ProgramDoc = { ...passSection(d, slot.id), slots: [...rest.slice(0, n), slot, ...rest.slice(n)] };
+      const after = rest[n];
+      if (!op.head || !after || !moved.sections?.some((s) => s.from === after.id)) return moved;
+      // Dropped right before a section's first slot: the slot becomes that section's new first slot.
+      return { ...moved, sections: moved.sections.map((s) => (s.from === after.id ? { ...s, from: slot.id } : s)) };
     }
     case "updateSlot": {
       const slot = findSlot(d, op.slotId);
@@ -206,7 +217,11 @@ function applyOne(d: ProgramDoc, op: ProgramOp, created: SlotId[], brought: stri
         ...(op.workout === undefined ? {} : { workout: op.workout }),
         ...patched("label", slot.label, op.label),
         ...patched("note", slot.note, op.note),
-        ...(op.overrides === undefined ? overridesOf(slot.overrides) : overridesOf(op.overrides ?? undefined)),
+        ...(op.overrides !== undefined
+          ? overridesOf(op.overrides ?? undefined)
+          : op.workout !== undefined && op.workout !== slot.workout
+            ? {}
+            : overridesOf(slot.overrides)),
       };
       return { ...d, slots: d.slots.map((s) => (s === slot ? next : s)) };
     }
@@ -237,6 +252,15 @@ function applyOne(d: ProgramDoc, op: ProgramOp, created: SlotId[], brought: stri
     default:
       return op satisfies never;
   }
+}
+
+/** The title "Start a week/section here" proposes: the next unused "Week <n>" (highest + 1), "Section <n>" when no heading is a week. */
+export function nextSectionTitle(sections: readonly { title: string }[]): string {
+  const weeks = sections.flatMap((s) => {
+    const m = /^Week (\d+)$/.exec(s.title);
+    return m ? [Number(m[1])] : [];
+  });
+  return sections.length > 0 && weeks.length === 0 ? `Section ${sections.length + 1}` : `Week ${Math.max(0, ...weeks) + 1}`;
 }
 
 /** `overrides` as a slot field: absent when empty. */
@@ -284,7 +308,7 @@ export function programToMarkdown(doc: ProgramDoc, workoutName: (id: string) => 
   const lines = doc.slots.flatMap((s, n) => {
     const section = starts.get(s.id);
     return [
-      ...(section ? ["", `## ${section.title}${section.note ? ` - ${section.note}` : ""}`] : []),
+      ...(section ? [...(n > 0 ? [""] : []), `## ${section.title}${section.note ? ` - ${section.note}` : ""}`] : []),
       `${n + 1}. [${s.id}]${s.label ? ` ${s.label}:` : ""} ${workoutName(s.workout) ?? "(unknown workout)"} (${s.workout})`,
       ...(s.note ? [`   note: ${s.note}`] : []),
       ...(s.overrides ?? []).map((o, k) => `   change ${k + 1}: ${overrideText(s, k) ?? JSON.stringify(o)}`),

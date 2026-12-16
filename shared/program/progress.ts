@@ -176,10 +176,20 @@ export function sectionOf(doc: ProgramDoc, slot: Slot): Section | null {
   return found;
 }
 
-/** "Week 2 · B": the slot's section title (when it has one) and its label, as the runner and next-up show it. */
+/**
+ * A slot inside its section: its label, else its 1-based position in the section ("#3"); outside any section, slotLabel
+ * ("slot 3").
+ */
+export function slotInSection(doc: ProgramDoc, slot: Slot): string {
+  const section = sectionOf(doc, slot);
+  if (slot.label || !section) return slotLabel(doc, slot);
+  return `#${doc.slots.indexOf(slot) - doc.slots.findIndex((x) => x.id === section.from) + 1}`;
+}
+
+/** "Week 2 · B", "Week 2 · #3": the slot's section title (when it has one) and its place in it. Every place a slot is named. */
 export const placeLabel = (doc: ProgramDoc, slot: Slot): string => {
   const section = sectionOf(doc, slot);
-  return section ? `${section.title} · ${slotLabel(doc, slot)}` : slotLabel(doc, slot);
+  return section ? `${section.title} · ${slotInSection(doc, slot)}` : slotLabel(doc, slot);
 };
 
 /** A program that has a slot pointing at a given workout, and which slots (`label`: slotLabel). */
@@ -189,12 +199,26 @@ export type ProgramUse = { id: string; name: string; slots: { id: string; label:
 export function programsUsing(programs: readonly ProgramRef[], workoutId: string): ProgramUse[] {
   return programs.flatMap((p) => {
     const slots = slotsUsing(p.doc, workoutId);
-    return slots.length === 0 ? [] : [{ id: p.id, name: p.doc.name, slots: slots.map((s) => ({ id: s.id, label: slotLabel(p.doc, s) })) }];
+    return slots.length === 0 ? [] : [{ id: p.id, name: p.doc.name, slots: slots.map((s) => ({ id: s.id, label: placeLabel(p.doc, s) })) }];
   });
 }
 
-/** "Upper (A, slot 3); Legs (B)": how the app and MCP name the uses of a workout. */
-export const usesText = (uses: readonly ProgramUse[]): string => uses.map((p) => `${p.name} (${p.slots.map((s) => s.label).join(", ")})`).join("; ");
+/**
+ * A program's slots for one workout in a line: up to 3 by place ("Week 1 · C, Week 2 · C"), more grouped by their label
+ * within the section ("C x4", "A x3, #2 x3").
+ */
+export function slotsText(slots: readonly { label: string }[]): string {
+  if (slots.length <= 3) return slots.map((s) => s.label).join(", ");
+  const counts = new Map<string, number>();
+  for (const s of slots) {
+    const short = s.label.split(" · ").at(-1)!;
+    counts.set(short, (counts.get(short) ?? 0) + 1);
+  }
+  return [...counts].map(([label, n]) => (n > 1 ? `${label} x${n}` : label)).join(", ");
+}
+
+/** "Upper (A, slot 3); Plan (C x4)": how the app and MCP name the uses of a workout. */
+export const usesText = (uses: readonly ProgramUse[]): string => uses.map((p) => `${p.name} (${slotsText(p.slots)})`).join("; ");
 
 /** The parts of a workout row (worker WorkoutView, or its wire form) that decide whether its slot can be played. */
 export type WorkoutState = { archivedAt: string | null; published: { revisionId: number; doc: { name: string } } | null; draft: { doc: { name: string } } | null };

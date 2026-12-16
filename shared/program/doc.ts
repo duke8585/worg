@@ -44,6 +44,25 @@ export const LabelSchema = z.string().trim().min(1).max(24).describe('Short chip
 export const PlanNoteSchema = z.string().trim().min(1).max(200);
 
 /**
+ * The block fields an updateBlock override may set: the kinds' plain numbers (shared/kinds/*.ts `fields`). Anything else
+ * (sets `mode`, title, note) changes the block's structure or meaning, so it is an edit of the workout, not an override:
+ * a sets mode switch rewrites every item's prescription, which an override line could not show.
+ */
+export const BLOCK_NUMBER_FIELDS = ["rounds", "restSeconds", "roundRestSeconds", "minutes", "workSeconds", "intervalSeconds", "targetMinutes"] as const;
+export type BlockNumberField = (typeof BLOCK_NUMBER_FIELDS)[number];
+const BlockPatchSchema = z
+  .record(z.string(), z.unknown())
+  .superRefine((patch, ctx) => {
+    const entries = Object.entries(patch);
+    if (entries.length === 0) ctx.addIssue({ code: "custom", message: "an updateBlock override needs at least one field" });
+    for (const [key, value] of entries) {
+      if (!(BLOCK_NUMBER_FIELDS as readonly string[]).includes(key))
+        ctx.addIssue({ code: "custom", message: `an updateBlock override may only set ${BLOCK_NUMBER_FIELDS.join(", ")}; "${key}" changes the block itself, so edit the workout instead` });
+      else if (typeof value !== "number") ctx.addIssue({ code: "custom", message: `"${key}" must be a number` });
+    }
+  });
+
+/**
  * A change to the slot's workout for runs of that slot: a whitelisted workout EditOp plus a guard `for`, what the
  * addressed thing was when the override was written (the item's exercise id, the block's kind). Replayed on the live
  * published workout every run (overrides.ts); when the guard or the op fails, the override is skipped and shown as stale.
@@ -62,7 +81,7 @@ export const OverrideSchema = z.discriminatedUnion("op", [
       op: z.literal("updateBlock"),
       blockId: BlockIdSchema,
       for: BlockKindSchema.describe("The block's kind now; the override is skipped if the block later has another kind."),
-      patch: z.record(z.string(), z.unknown()).describe("As edit_workout updateBlock: the kind's block fields (restSeconds, rounds, ...)."),
+      patch: BlockPatchSchema.describe(`Numbers only, as edit_workout updateBlock takes them for the block's kind: ${BLOCK_NUMBER_FIELDS.join(", ")}.`),
     })
     .strict(),
 ]);
