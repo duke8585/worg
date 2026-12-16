@@ -7,8 +7,8 @@
  * note and its program changes (overrides, authored through MCP) checked against the run list's workout; changes are read-only here.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MAX_SLOTS, type Section, type Slot } from "../../shared/program/doc";
-import { applyOverrides } from "../../shared/program/overrides";
+import { MAX_SECTIONS, MAX_SLOTS, type Section, type Slot } from "../../shared/program/doc";
+import { WorkoutInspector } from "../components/WorkoutInspector";
 import { nextUp, placeLabel, skipReason, slotInSection, workoutName } from "../../shared/program/progress";
 import { lift, useSortDrag } from "../builder/drag";
 import { TextField } from "../builder/fields";
@@ -25,16 +25,6 @@ import { isNewerDoc } from "../lib/api";
 import { daysAgo } from "../lib/format";
 import { Link } from "../lib/router";
 import { knownWorkouts, type ProgramRow, type Snapshot } from "../store/snapshot";
-
-function openWorkoutJson(data: Snapshot, slot: Slot, workout: Snapshot["workouts"][number]): void {
-  const { doc, results } = applyOverrides(workout.doc, slot.overrides ?? [], data.library);
-  const ids = new Set(doc.blocks.flatMap((block) => block.items.map((item) => item.exercise)));
-  const exercises = Array.from(ids, (id) => data.library.get(id));
-  const payload = { slot, workout: doc, exercises, changes: results };
-  const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
-  window.open(url, "_blank", "noopener");
-  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
 
 export function ProgramPage({ id, data }: { id: string; data: Snapshot }) {
   const live = data.programs.find((p) => p.id === id);
@@ -72,6 +62,8 @@ export function ProgramPage({ id, data }: { id: string; data: Snapshot }) {
       </p>
     );
   }
+  const inspect = new URLSearchParams(location.search).get("inspect");
+  if (inspect) return <WorkoutInspector data={data} program={program.doc} id={inspect} />;
   return <Editor key={program.id} program={program} data={data} />;
 }
 
@@ -84,6 +76,7 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
   const settled = pending === 0 && busy === null;
   const next = nextUp(program.id, doc, data.myRuns, data.availability);
   const [open, setOpen] = useState<string | null>(null);
+  const [divider, setDivider] = useState(false);
   const [adding, setAdding] = useState("");
   const name = (workout: string): string => workoutName(data.availability, workout);
 
@@ -229,7 +222,7 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
                 ...head,
                 <li
                   key={slot.id}
-                  className={`slot-row${open === slot.id ? " is-open" : ""}${isNext ? " is-next" : ""}${why ? " is-blocked" : ""}${dragging ? " dragging" : ""}${before ? " drop-before" : ""}`}
+                  className={`slot-row${open === slot.id ? " is-open" : ""}${why ? " is-blocked" : ""}${dragging ? " dragging" : ""}${before ? " drop-before" : ""}`}
                   data-sort-id={slot.id}
                   style={lift(dragging, drag?.dy ?? 0)}
                 >
@@ -302,7 +295,8 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
                             className="ghost icon"
                             title="View workout JSON in a new tab"
                             aria-label={`View ${name(slot.workout)} JSON in a new tab`}
-                            onClick={() => openWorkoutJson(data, slot, run)}
+                            disabled={!settled}
+                            onClick={() => window.open(`/programs/${encodeURIComponent(program.id)}?inspect=${slot.id}`, "_blank", "noopener")}
                           >
                             {"{ }"}
                           </button>
@@ -317,11 +311,6 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
                           }}
                         />
                       </div>
-                      {!section && (
-                        <button type="button" className="start-section" onClick={() => addSection(slot, n)}>
-                          Start a week/section here
-                        </button>
-                      )}
                     </div>
                   )}
                 </li>,
@@ -352,6 +341,31 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
           <button type="submit" className="primary" disabled={!adding || doc.slots.length >= MAX_SLOTS}>
             Add
           </button>
+          <button type="button" aria-expanded={divider} onClick={() => setDivider(!divider)}>
+            {divider ? "Cancel divider" : "Add divider"}
+          </button>
+          {divider && (
+            <div className="divider-picker">
+              {sections.length >= MAX_SECTIONS ? <p>Maximum of {MAX_SECTIONS} dividers reached.</p> :
+                sections.length === doc.slots.length ? <p>Add a workout first. Each divider needs a workout below it.</p> :
+                <label>Start a new week before
+                  <select value="" onChange={e => {
+                    const n = doc.slots.findIndex(slot => slot.id === e.target.value);
+                    const slot = doc.slots[n];
+                    if (!slot) return;
+                    addSection(slot, n);
+                    setDivider(false);
+                    setOpen(`sec:${slot.id}`);
+                    requestAnimationFrame(() => document.querySelector(`[data-sort-id="sec:${slot.id}"]`)?.scrollIntoView({ block: "center" }));
+                  }}>
+                    <option value="">Choose a workout…</option>
+                    {doc.slots.map((slot, n) => <option key={slot.id} value={slot.id} disabled={starts.has(slot.id)}>
+                      {n + 1}. {name(slot.workout)} {starts.has(slot.id) ? "(already has a divider)" : ""}
+                    </option>)}
+                  </select>
+                </label>}
+            </div>
+          )}
           {doc.slots.length > 0 && sections.length === 0 && (
             <button type="button" onClick={repeatAsWeeks}>
               Repeat as weeks

@@ -62,7 +62,7 @@ function Plans() {
       <h3>Weeks</h3>
       <p>
         Headings like "Week 1" group the workouts of a program. <strong>Repeat as weeks</strong> (next to Add, while a program has no headings) takes the workouts you have as week 1 and adds the
-        other weeks as copies, each under its own heading. Only the workouts and their labels are copied: notes and program changes stay with week 1. Use <strong>Undo repeat</strong> next to Add to keep week 1 and remove the copies and headings. It stays available after reload while the copies and headings are unchanged. You can also start a heading at any workout from its ⋯ menu ("Start a week/section here"), rename it, give it a note, or remove it.
+        other weeks as copies, each under its own heading. Only the workouts and their labels are copied: notes and program changes stay with week 1. Use <strong>Undo repeat</strong> next to Add to keep week 1 and remove the copies and headings. It stays available after reload while the copies and headings are unchanged. Use <strong>Add divider</strong> next to Add and choose which workout starts the week. Each workout can have one divider. Use its ⋯ menu to rename it, add a note or remove it.
       </p>
       <p>
         To move a workout into the next or previous week, use Move up / Move down in its ⋯ menu (one step crosses into the neighbouring week) or drag it: drop above a heading to finish the previous week or below it to start the next. Drag a heading by its grip to change where the week starts. Each week needs at least one workout.
@@ -72,7 +72,7 @@ function Plans() {
       <h3>Program changes</h3>
       <p>
         A workout in a program can change some numbers of its workout for that one run, without copying the workout: "week 2: Jefferson curl 12 kg, burpees as usual". Use MCP to add, edit or remove these changes. The program page lists them under the workout.
-        To inspect the workout with changes applied, open its ⋯ menu and select <code>{"{ }"}</code>. The JSON opens in a separate tab you can close.
+        To inspect the workout with changes applied, open its ⋯ menu and select <code>{"{ }"}</code>. The new tab shows changed fields. Original shows the published workout and Effective shows what the program runs. Copy JSON copies the selected view.
       </p>
       <p>
         Changes are applied to the workout as it is now, every time you run it. If the workout was edited since and a change no longer fits (the exercise was removed or swapped, the block
