@@ -14,7 +14,7 @@ import { lift, useSortDrag } from "../builder/drag";
 import { TextField } from "../builder/fields";
 import { Grip } from "../builder/Grip";
 import { programApi } from "../builder/programApi";
-import { nextSectionTitle } from "../../shared/program/ops";
+import { nextSectionTitle, repeatedWeekSize } from "../../shared/program/ops";
 import { useProgramEdit } from "../builder/useProgramEdit";
 import { ConfirmAction } from "../components/ConfirmAction";
 import { Markdown } from "../components/Markdown";
@@ -153,6 +153,7 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
     const before = sections.filter((s) => doc.slots.findIndex((x) => x.id === s.from) < n).length;
     setSections([...sections, { from: slot.id, title: nextSectionTitle(sections, before) }]);
   };
+  const weekSize = repeatedWeekSize(doc);
   const repeatAsWeeks = (): void => {
     const answer = prompt(`Repeat these ${doc.slots.length} workouts as how many weeks in total? (2 to 12)`, "4");
     if (answer === null) return;
@@ -336,6 +337,16 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
           {doc.slots.length > 0 && sections.length === 0 && (
             <button type="button" onClick={repeatAsWeeks}>
               Repeat as weeks
+            </button>
+          )}
+          {weekSize !== undefined && (
+            <button type="button" disabled={!settled} onClick={() => {
+              if (confirm(`Keep the first ${weekSize} workout(s), remove the other ${doc.slots.length - weekSize} slots and clear all week headings? Runs stay in history but removed slots no longer count toward progress.`)) {
+                setOpen(null);
+                dispatch([{ op: "undoRepeat" }]);
+              }
+            }}>
+              Undo repeat
             </button>
           )}
         </form>
