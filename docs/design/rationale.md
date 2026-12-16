@@ -251,6 +251,15 @@ Program plans fix round, 2026-12-16 (adversarial review and end-to-end test).
 110. Places carry the section everywhere a slot is named (`placeLabel`: finish chip, confirms, skipped note, MCP warnings, a workout's program uses), and an unlabelled slot inside a section is numbered within it ("Week 2 · #3"). More than three uses of one workout in a program are grouped by label ("C x4").
 111. The drop line and the drop agree: the line before a section's first slot is drawn under its heading, so that drop sends `moveSlot` with `head: true`. Move up/down are one step across a boundary (decisions.md), built on the same option with `to` = the slot's own position.
 
+Program plans polish, 2026-12-16 (second review, end-to-end regression run).
+
+112. Override lines are total: formatting never calls `String()` on stored values (a `{"toString": 1}` would throw), field lookups use own keys only, and describe falls back to "a change that cannot be shown". Would-set lines use units ("3 sets x 8 reps @ 12kg", "reps -5" for an invalid value); reasons lose schema paths, kind ids and field names ("work time must be at least 5"). A stale block change is named by the kind it was written for.
+113. A guard mismatch reads "written for X, but that item is Y": at write time it is an authoring mistake, later it may be a replaced exercise, and the guard cannot tell which. Item 108's "was replaced by" wording is superseded.
+114. Workout edit/publish warnings read only the live programs whose slots point at the workout (`programStore.using`, one query filtered with `json_each`), and run after the write is committed, so a failure there is logged and the result says the check is missing instead of reporting the write as failed.
+115. A drop needs 4px of pointer travel (`drag.ts` MIN_TRAVEL, every sort list): pointerdown already computes a drop index, so a tap on a week's last slot's handle used to move it into the next week.
+116. The default heading title is the positional "Week n" when free, "Week <highest + 1>" after every heading, and "New section" when slipped in before existing weeks (never a "Week 7" above Week 1). Move up is disabled on the first slot: nothing is above it, and a heading-less slot above the first heading would only come from this button.
+117. edit_program reports `cleared_overrides` (slot, place, old and new workout, how many changes) when a repoint drops overrides (decisions.md).
+
 ## Open questions and risks
 
 1. ~~Published doc by pointer~~ Resolved in synthesis: the row carries `published_doc` (graft 2).
