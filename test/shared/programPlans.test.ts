@@ -1,0 +1,235 @@
+/** Program plans: schemaVersion 2 (sections, slot notes, overrides), their ops, and overrides replayed on a workout. */
+import { describe, expect, it } from "vitest";
+import { libraryOf } from "../../shared/exercise";
+import { type Override, type ProgramDoc, ProgramDocSchema, readProgramDoc } from "../../shared/program/doc";
+import { applyProgramOps, buildProgramDoc, type ProgramOp, ProgramOpSchema, programToMarkdown } from "../../shared/program/ops";
+import { applyOverrides, describeOverride } from "../../shared/program/overrides";
+import { placeLabel, sectionOf } from "../../shared/program/progress";
+import type { WorkoutDoc } from "../../shared/workout/doc";
+import { applyOps, buildDoc, type EditOp } from "../../shared/workout/ops";
+import { bid, exercise, iid, xid } from "./fixtures";
+
+const KNOWN = new Set(["a", "b", "c"]);
+
+const build = (slots: (string | { workout: string; label?: string })[]): ProgramDoc => {
+  const r = buildProgramDoc({ name: "Plan", mode: "once", slots }, KNOWN);
+  if (!r.ok) throw new Error(r.error.message);
+  return r.doc;
+};
+const edit = (doc: ProgramDoc, ...ops: unknown[]): ProgramDoc => {
+  const r = applyProgramOps(doc, ops as ProgramOp[], KNOWN);
+  if (!r.ok) throw new Error(r.error.message);
+  return r.doc;
+};
+const rejected = (doc: ProgramDoc, ...ops: unknown[]): string => {
+  const r = applyProgramOps(doc, ops as ProgramOp[], KNOWN);
+  if (r.ok) throw new Error("expected a rejection");
+  return r.error.message;
+};
+const sections = (doc: ProgramDoc) => (doc.sections ?? []).map((s) => `${s.from} ${s.title}`);
+
+const setRx = (itemId: string, forId: string, prescription: Record<string, unknown>): Override => ({ op: "setPrescription", itemId: iid(itemId), for: xid(forId), prescription });
+
+describe("ProgramDoc v2", () => {
+  it("upcasts a stored v1 doc unchanged except for the version", () => {
+    const v1 = { schemaVersion: 1, name: "Upper", mode: "loop", slotSeq: 2, slots: [{ id: "s1", workout: "a", label: "A" }, { id: "s2", workout: "b" }] };
+    expect(readProgramDoc(v1)).toEqual({ ...v1, schemaVersion: 2 });
+  });
+
+  it("rejects sections naming no slot, duplicated or out of order, and empty lists (absent instead)", () => {
+    const doc = build(["a", "b", "c"]);
+    expect(ProgramDocSchema.safeParse({ ...doc, sections: [{ from: "s9", title: "W" }] }).success).toBe(false);
+    expect(ProgramDocSchema.safeParse({ ...doc, sections: [{ from: "s1", title: "W" }, { from: "s1", title: "X" }] }).success).toBe(false);
+    expect(ProgramDocSchema.safeParse({ ...doc, sections: [{ from: "s2", title: "W" }, { from: "s1", title: "X" }] }).success).toBe(false);
+    expect(ProgramDocSchema.safeParse({ ...doc, sections: [] }).success).toBe(false);
+    expect(ProgramDocSchema.safeParse({ ...doc, slots: [{ ...doc.slots[0], overrides: [] }, ...doc.slots.slice(1)] }).success).toBe(false);
+    expect(ProgramDocSchema.safeParse({ ...doc, sections: [{ from: "s1", title: "W1" }, { from: "s3", title: "W2" }] }).success).toBe(true);
+  });
+
+  it("builds from input with sections at slot indexes and slots with note and overrides", () => {
+    const o = setRx("i2", "jefferson-curl", { targets: [{ reps: 8, kg: 12 }] });
+    const r = buildProgramDoc(
+      { name: "Plan", slots: ["a", { workout: "b", note: "easy", overrides: [o] }, "c", "a"], sections: [{ at: 2, title: "Week 2" }, { at: 0, title: "Week 1", note: "light" }] },
+      KNOWN,
+    );
+    if (!r.ok) throw new Error(r.error.message);
+    expect(r.created).toEqual(["s1", "s2", "s3", "s4"]);
+    expect(r.doc.slots[1]).toEqual({ id: "s2", workout: "b", note: "easy", overrides: [o] });
+    expect(r.doc.sections).toEqual([
+      { from: "s1", title: "Week 1", note: "light" },
+      { from: "s3", title: "Week 2" },
+    ]);
+    // A section past the last slot names the sections as the failing part (opIndex = number of slots).
+    expect(buildProgramDoc({ name: "Plan", slots: ["a"], sections: [{ at: 1, title: "W" }] }, KNOWN)).toMatchObject({ ok: false, error: { opIndex: 1 } });
+  });
+});
+
+describe("program plan ops", () => {
+  it("updateSlot sets and clears a note and overrides; [] and null both clear overrides", () => {
+    const o = setRx("i1", "burpee", { targets: [{ reps: 12 }] });
+    let doc = edit(build(["a"]), { op: "updateSlot", slotId: "s1", note: "push it", overrides: [o] });
+    expect(doc.slots[0]).toEqual({ id: "s1", workout: "a", note: "push it", overrides: [o] });
+    // A label change keeps note and overrides.
+    doc = edit(doc, { op: "updateSlot", slotId: "s1", label: "A" });
+    expect(doc.slots[0]).toMatchObject({ note: "push it", overrides: [o] });
+    expect(edit(doc, { op: "updateSlot", slotId: "s1", overrides: [] }).slots[0]).toEqual({ id: "s1", workout: "a", label: "A", note: "push it" });
+    expect(edit(doc, { op: "updateSlot", slotId: "s1", overrides: null, note: null }).slots[0]).toEqual({ id: "s1", workout: "a", label: "A" });
+    expect(rejected(doc, { op: "updateSlot", slotId: "s1", overrides: [{ op: "removeItem", itemId: "i1" }] })).toMatch(/overrides/);
+  });
+
+  it("setSections sorts by slot position, rejects unknown and duplicate slots, and [] clears", () => {
+    const doc = build(["a", "b", "c"]);
+    const set = edit(doc, { op: "setSections", sections: [{ from: "s3", title: "Two" }, { from: "s1", title: "One" }] });
+    expect(sections(set)).toEqual(["s1 One", "s3 Two"]);
+    expect(rejected(doc, { op: "setSections", sections: [{ from: "s7", title: "X" }] })).toContain("section at s7: no such slot");
+    expect(rejected(doc, { op: "setSections", sections: [{ from: "s1", title: "X" }, { from: "s1", title: "Y" }] })).toContain("two sections start at s1");
+    expect(edit(set, { op: "setSections", sections: [] })).not.toHaveProperty("sections");
+  });
+
+  it("repeatAsWeeks copies workout and label with fresh ids, not notes or overrides, and heads each week", () => {
+    const o = setRx("i1", "burpee", { targets: [{ reps: 12 }] });
+    const week = edit(build([{ workout: "a", label: "A" }, "b"]), { op: "updateSlot", slotId: "s1", note: "n", overrides: [o] });
+    const r = applyProgramOps(week, [{ op: "repeatAsWeeks", times: 3, title: "Week" }], KNOWN);
+    if (!r.ok) throw new Error(r.error.message);
+    expect(r.created).toEqual(["s3", "s4", "s5", "s6"]);
+    expect(r.doc.slots).toEqual([
+      { id: "s1", workout: "a", label: "A", note: "n", overrides: [o] },
+      { id: "s2", workout: "b" },
+      { id: "s3", workout: "a", label: "A" },
+      { id: "s4", workout: "b" },
+      { id: "s5", workout: "a", label: "A" },
+      { id: "s6", workout: "b" },
+    ]);
+    expect(sections(r.doc)).toEqual(["s1 Week 1", "s3 Week 2", "s5 Week 3"]);
+    expect(placeLabel(r.doc, r.doc.slots[3]!)).toBe("Week 2 · slot 4");
+    expect(placeLabel(r.doc, r.doc.slots[2]!)).toBe("Week 2 · A");
+  });
+
+  it("repeatAsWeeks is rejected with sections, without slots, past MAX_SLOTS, and outside 2..12", () => {
+    const doc = build(["a", "b"]);
+    expect(rejected(edit(doc, { op: "repeatAsWeeks", times: 2, title: "Week" }), { op: "repeatAsWeeks", times: 2, title: "Week" })).toContain("without sections");
+    expect(rejected(build([]), { op: "repeatAsWeeks", times: 2, title: "Week" })).toContain("at least one slot");
+    const big = build(Array.from({ length: 11 }, () => "a"));
+    expect(rejected(big, { op: "repeatAsWeeks", times: 12, title: "Week" })).toContain("more than 120");
+    expect(ProgramOpSchema.safeParse({ op: "repeatAsWeeks", times: 13 }).success).toBe(false);
+    expect(ProgramOpSchema.safeParse({ op: "repeatAsWeeks", times: 1 }).success).toBe(false);
+    expect(ProgramOpSchema.parse({ op: "repeatAsWeeks", times: 2 })).toEqual({ op: "repeatAsWeeks", times: 2, title: "Week" });
+  });
+
+  it("removeSlot of a section's first slot passes the section on, or drops it when nothing can take it", () => {
+    const doc = edit(build(["a", "b", "c", "a"]), { op: "setSections", sections: [{ from: "s1", title: "W1" }, { from: "s3", title: "W2" }] });
+    expect(sections(edit(doc, { op: "removeSlot", slotId: "s1" }))).toEqual(["s2 W1", "s3 W2"]);
+    // s2 is the last slot of W1: removing s1 then s2 leaves W1 nowhere to go but W2's start, so W1 is dropped.
+    expect(sections(edit(doc, { op: "removeSlot", slotId: "s2" }, { op: "removeSlot", slotId: "s1" }))).toEqual(["s3 W2"]);
+    // The last section's last slot: dropped with it.
+    const tail = edit(doc, { op: "removeSlot", slotId: "s4" });
+    expect(sections(edit(tail, { op: "removeSlot", slotId: "s3" }))).toEqual(["s1 W1"]);
+    expect(edit(edit(tail, { op: "removeSlot", slotId: "s3" }), { op: "removeSlot", slotId: "s1" }, { op: "removeSlot", slotId: "s2" })).not.toHaveProperty("sections");
+  });
+
+  it("moveSlot of a section's first slot keeps the header in place; a slot dropped before a section joins the previous one", () => {
+    const doc = edit(build(["a", "b", "c", "a"]), { op: "setSections", sections: [{ from: "s1", title: "W1" }, { from: "s3", title: "W2" }] });
+    const moved = edit(doc, { op: "moveSlot", slotId: "s1", to: 3 });
+    expect(moved.slots.map((s) => s.id)).toEqual(["s2", "s3", "s4", "s1"]);
+    expect(sections(moved)).toEqual(["s2 W1", "s3 W2"]);
+    expect(sectionOf(moved, moved.slots[3]!)?.title).toBe("W2");
+    // s4 dropped at index 2 (right before W2's first slot s3) lands at the end of W1.
+    const before = edit(doc, { op: "moveSlot", slotId: "s4", to: 2 });
+    expect(before.slots.map((s) => s.id)).toEqual(["s1", "s2", "s4", "s3"]);
+    expect(sectionOf(before, before.slots[2]!)?.title).toBe("W1");
+    // Moving a section's first slot onto its own place changes nothing.
+    expect(edit(doc, { op: "moveSlot", slotId: "s3", to: 2 })).toEqual(doc);
+  });
+
+  it("markdown shows sections, notes and overrides (raw without a describe function)", () => {
+    const o = setRx("i2", "jefferson-curl", { targets: [{ reps: 8, kg: 12 }] });
+    const doc = edit(build(["a", "b"]), { op: "repeatAsWeeks", times: 2, title: "Week" }, { op: "updateSlot", slotId: "s3", note: "heavier", overrides: [o] });
+    const md = programToMarkdown(doc, (id) => id.toUpperCase());
+    expect(md).toContain("## Week 1");
+    expect(md).toContain("## Week 2\n3. [s3] A (a)\n   note: heavier\n   change 1: {");
+    expect(programToMarkdown(doc, (id) => id, () => "Jefferson curl: 3 x 8 @ 8kg -> 3 x 8 @ 12kg (applies)")).toContain("   change 1: Jefferson curl: 3 x 8 @ 8kg -> 3 x 8 @ 12kg (applies)");
+  });
+});
+
+const LIB = libraryOf([
+  exercise("burpee", ["cardio_hiit"], { name: "Burpee" }),
+  exercise("jefferson-curl", ["spine_flexion_extension", "hamstrings"], { name: "Jefferson curl" }),
+  exercise("db-romanian-deadlift", ["hamstrings"], { name: "Romanian deadlift" }),
+]);
+
+/** Burpees 3 x 10 and Jefferson curl 3 x 8 @ 8kg as a superset (b1: i1, i2), rest 60s. */
+const workout = (): WorkoutDoc => {
+  const r = buildDoc(
+    {
+      name: "Hinge",
+      blocks: [
+        {
+          kind: "sets",
+          mode: "straight",
+          restSeconds: 60,
+          items: [
+            { exercise: xid("burpee"), sets: 3, targets: [{ reps: 10 }] },
+            { exercise: xid("jefferson-curl"), sets: 3, targets: [{ reps: 8, kg: 8 }] },
+          ],
+        },
+      ],
+    },
+    LIB,
+  );
+  if (!r.ok) throw new Error(r.error.message);
+  return r.doc;
+};
+const wEdit = (doc: WorkoutDoc, ...ops: EditOp[]): WorkoutDoc => {
+  const r = applyOps(doc, ops, LIB);
+  if (!r.ok) throw new Error(r.error.message);
+  return r.doc;
+};
+const targets = (doc: WorkoutDoc) => doc.blocks[0]!.items.map((i) => ("targets" in i ? i.targets : null));
+const HEAVIER = setRx("i2", "jefferson-curl", { targets: [{ reps: 8, kg: 12 }] });
+
+describe("applyOverrides", () => {
+  it("Jefferson curl to 12 kg leaves the burpees untouched", () => {
+    const { doc, results } = applyOverrides(workout(), [HEAVIER], LIB);
+    expect(targets(doc)).toEqual([[{ reps: 10 }], [{ reps: 8, kg: 12 }]]);
+    expect(results).toEqual([{ override: HEAVIER, ok: true, describe: "Jefferson curl: 3 x 8 @ 8kg -> 3 x 8 @ 12kg" }]);
+  });
+
+  it("an item that is gone, or now holds another exercise, is stale and the doc is unchanged", () => {
+    const gone = wEdit(workout(), { op: "removeItem", itemId: iid("i2") });
+    expect(applyOverrides(gone, [HEAVIER], LIB)).toEqual({
+      doc: gone,
+      results: [{ override: HEAVIER, ok: false, reason: "Jefferson curl is no longer in this workout (item i2 is gone)", describe: expect.any(String) }],
+    });
+    const swapped = wEdit(workout(), { op: "replaceItem", itemId: iid("i2"), exercise: xid("db-romanian-deadlift") });
+    const r = applyOverrides(swapped, [HEAVIER], LIB);
+    expect(r.doc).toEqual(swapped);
+    expect(r.results[0]).toMatchObject({ ok: false, reason: "item i2 is now Romanian deadlift, not Jefferson curl" });
+  });
+
+  it("updateBlock applies to its kind and is stale once the block has another kind", () => {
+    const rest: Override = { op: "updateBlock", blockId: bid("b1"), for: "sets", patch: { restSeconds: 90 } };
+    const applied = applyOverrides(workout(), [rest], LIB);
+    expect(applied.results[0]).toEqual({ override: rest, ok: true, describe: "Block 1 (Sets): superset, rest 60s -> superset, rest 90s" });
+    const emom = wEdit(workout(), { op: "changeKind", blockId: bid("b1"), kind: "emom" });
+    expect(applyOverrides(emom, [rest], LIB).results[0]).toMatchObject({ ok: false, reason: "block b1 is no longer Sets (now EMOM)" });
+  });
+
+  it("a prescription the kind rejects is stale with the op's own message", () => {
+    const two = setRx("i2", "jefferson-curl", { targets: [{ reps: 8 }, { reps: 6 }] });
+    const r = applyOverrides(workout(), [two], LIB);
+    expect(r.doc).toEqual(workout());
+    expect(r.results[0]).toMatchObject({ ok: false, reason: expect.stringContaining("straight needs exactly one target") });
+    expect(describeOverride(workout(), two, LIB)).toBe('Jefferson curl: {"targets":[{"reps":8},{"reps":6}]}');
+  });
+
+  it("applies in order (a later override sees the earlier one), skips a broken one between, never throws", () => {
+    const sets5: Override = setRx("i2", "jefferson-curl", { sets: 5 });
+    const broken: Override = setRx("i9", "burpee", { targets: [{ reps: 1 }] });
+    const nonsense = { op: "setPrescription", itemId: "i1", for: "burpee", prescription: { targets: "lots" } } as unknown as Override;
+    const r = applyOverrides(workout(), [HEAVIER, broken, nonsense, sets5], LIB);
+    expect(r.results.map((x) => x.ok)).toEqual([true, false, false, true]);
+    expect(r.results[3]!.describe).toBe("Jefferson curl: 3 x 8 @ 12kg -> 5 x 8 @ 12kg");
+    const item = r.doc.blocks[0]!.items[1]!;
+    expect(item).toMatchObject({ sets: 5, targets: [{ reps: 8, kg: 12 }] });
+  });
+});

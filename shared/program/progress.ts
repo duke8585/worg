@@ -11,7 +11,7 @@
  *   - A finished once program restarts by running its first runnable slot again (`restart`): that run is the newest,
  *     so it becomes the anchor and the walk continues from there. No reset marker is needed.
  */
-import type { ProgramDoc, ProgramTag, Slot } from "./doc";
+import type { ProgramDoc, ProgramTag, Section, Slot } from "./doc";
 
 /** A tagged session reduced to what progress needs. Server rows and runs the device just recorded both become this. */
 export type ProgramRun = { sessionId: string; programId: string; slotId: string; finishedAt: string };
@@ -164,6 +164,23 @@ export function slotsUsing(doc: ProgramDoc, workoutId: string): Slot[] {
 
 /** Slot display: its label, else its 1-based position ("slot 3"). */
 export const slotLabel = (doc: ProgramDoc, slot: Slot): string => slot.label ?? `slot ${doc.slots.indexOf(slot) + 1}`;
+
+/** The section a slot sits in: the last one starting at or before it; null before the first section (or with none). */
+export function sectionOf(doc: ProgramDoc, slot: Slot): Section | null {
+  const at = doc.slots.indexOf(slot);
+  let found: Section | null = null;
+  for (const s of doc.sections ?? []) {
+    const from = doc.slots.findIndex((x) => x.id === s.from);
+    if (from <= at) found = s;
+  }
+  return found;
+}
+
+/** "Week 2 · B": the slot's section title (when it has one) and its label, as the runner and next-up show it. */
+export const placeLabel = (doc: ProgramDoc, slot: Slot): string => {
+  const section = sectionOf(doc, slot);
+  return section ? `${section.title} · ${slotLabel(doc, slot)}` : slotLabel(doc, slot);
+};
 
 /** A program that has a slot pointing at a given workout, and which slots (`label`: slotLabel). */
 export type ProgramUse = { id: string; name: string; slots: { id: string; label: string }[] };
