@@ -512,6 +512,41 @@ describe("MCP", () => {
     expect((await tool(alice, "unarchive_program", { id: "upper", expected_version: 3 })).data).toMatchObject({ archived: false, version: 4 });
   });
 
+  it("program plans: create with sections at indexes, overrides with status per slot, warnings after a write", async () => {
+    const alice = await connect("alice");
+    await tool(alice, "create_workout", { workout: UPPER_A });
+    await tool(alice, "publish_workout", { id: "upper-a", expected_version: 1 });
+    // UPPER_A: b1 timed (i1-i3), b2 superset db-floor-press i4 (4 x 8 @ 16kg) + trx-face-pull i5.
+    const heavier = { op: "setPrescription", itemId: "i4", for: "db-floor-press", prescription: { targets: [{ reps: 8, kg: 18 }] } };
+    const c = await tool(alice, "create_program", {
+      program: { name: "Plan", mode: "once", slots: ["upper-a", { workout: "upper-a", note: "heavier", overrides: [heavier] }], sections: [{ at: 0, title: "Week 1" }, { at: 1, title: "Week 2", note: "go" }] },
+    });
+    expect(c.isError).toBeFalsy();
+    expect(c.data.warnings).toBeUndefined();
+    expect(c.data.sections).toEqual([{ from: "s1", title: "Week 1" }, { from: "s2", title: "Week 2", note: "go" }]);
+    expect(c.data.slots[1]).toMatchObject({ id: "s2", note: "heavier", overrides: [{ ...heavier, describe: "DB floor press: 4 x 8 @ 16kg -> 4 x 8 @ 18kg", status: "applies" }] });
+    expect(c.data.markdown).toContain("## Week 2 - go");
+    expect(c.data.next).toMatchObject({ slot: "s1", section: { title: "Week 1", note: null } });
+
+    const badSection = await tool(alice, "create_program", { program: { name: "Bad", slots: ["upper-a"], sections: [{ at: 3, title: "W" }] } });
+    expect(badSection.isError).toBe(true);
+    expect(badSection.text).toContain("sections failed");
+
+    // A guard that does not match is saved anyway, with a warning, and shows as stale.
+    const wrong = { op: "setPrescription", itemId: "i5", for: "push-up", prescription: { targets: [{ reps: 10 }] } };
+    const e = await tool(alice, "edit_program", { id: "plan", expected_version: 1, ops: [{ op: "updateSlot", slotId: "s1", overrides: [wrong] }] });
+    expect(e.isError).toBeFalsy();
+    expect(e.data).toMatchObject({ version: 2, warnings: [{ slot: "s1", change: 0, status: "stale: item i5 is now trx face pull, not Push-up" }] });
+    expect(e.data.warnings_note).toContain("get_workout");
+
+    // A later workout edit breaks the good one: get_program reports it against the current published revision.
+    await tool(alice, "edit_workout", { id: "upper-a", expected_version: 2, ops: [{ op: "removeItem", itemId: "i4" }] });
+    await tool(alice, "publish_workout", { id: "upper-a", expected_version: 3 });
+    const g = await tool(alice, "get_program", { id: "plan" });
+    expect(g.data.slots[1].overrides[0].status).toBe("stale: DB floor press is no longer in this workout (item i4 is gone)");
+    expect(g.data.markdown).toContain("(stale: DB floor press is no longer in this workout");
+  });
+
   it("create_workout names the failing block", async () => {
     const token = await connect("alice");
     const r = await tool(token, "create_workout", { workout: { name: "Typo", blocks: [{ kind: "emom", items: ["pull-up"] }, { kind: "emom", items: ["pul-up"] }] } });
