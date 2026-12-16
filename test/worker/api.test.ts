@@ -512,6 +512,27 @@ describe("MCP", () => {
     expect((await tool(alice, "unarchive_program", { id: "upper", expected_version: 3 })).data).toMatchObject({ archived: false, version: 4 });
   });
 
+  it("MCP repeats, undoes, moves a divider and preserves notes and slot identity", async () => {
+    const client = await connect("alice");
+    await tool(client, "create_workout", { workout: UPPER_A });
+    await tool(client, "publish_workout", { id: "upper-a", expected_version: 1 });
+    const id = "weeks";
+    await tool(client, "create_program", { program: { name: "Weeks", notes: "Keep me", slots: ["upper-a", "upper-a"] } });
+    const edit = async (expected_version: number, ...ops: unknown[]) => (await tool(client, "edit_program", { id, expected_version, ops })).data;
+    const repeat = { op: "repeatAsWeeks", times: 2 };
+    expect(await edit(1, repeat)).toMatchObject({ can_undo_repeat: true, notes: "Keep me" });
+    expect(await edit(2, { op: "undoRepeat" })).toMatchObject({ removed: ["s3", "s4"], sections: [], can_undo_repeat: false });
+    await edit(3, repeat);
+    const sections = [{ from: "s1", title: "Week 1" }, { from: "s6", title: "Week 2", note: "Easy" }];
+    expect(await edit(4, { op: "setSections", sections })).toMatchObject({ sections, can_undo_repeat: false });
+    const moved = await edit(5, { op: "moveSlot", slotId: "s5", to: 2, head: true });
+    expect(moved.sections[1]).toEqual({ ...sections[1], from: "s5" });
+    const read = await tool(client, "get_program", { id, inspect_slot: "s5" });
+    expect(read.data.notes).toBe("Keep me");
+    expect(read.data.inspection.effective).toEqual(read.data.inspection.published);
+    expect((await tool(client, "get_program", { id, inspect_slot: "s3" })).isError).toBe(true);
+  });
+
   it("program plans: create with sections at indexes, overrides with changes per slot, warnings after a write", async () => {
     const alice = await connect("alice");
     await tool(alice, "create_workout", { workout: UPPER_A });
@@ -528,6 +549,14 @@ describe("MCP", () => {
     expect(c.data.markdown).toContain("## Week 2 - go");
     expect(c.data.markdown).not.toContain("\n\n\n");
     expect(c.data.next).toMatchObject({ slot: "s1", section: { title: "Week 1", note: null } });
+
+    expect(c.data.inspection).toBeUndefined();
+    const inspected = await tool(alice, "get_program", { id: "plan", inspect_slot: "s2" });
+    const { published, effective } = inspected.data.inspection;
+    expect(published.blocks[1].items[0].targets[0].kg).toBe(16);
+    expect(effective.blocks[1].items[0].targets[0].kg).toBe(18);
+    expect(effective.blocks[1].items[1]).toEqual(published.blocks[1].items[1]);
+    expect(inspected.data.slots[1].changes).toEqual(c.data.slots[1].changes);
 
     const badSection = await tool(alice, "create_program", { program: { name: "Bad", slots: ["upper-a"], sections: [{ at: 3, title: "W" }] } });
     expect(badSection.isError).toBe(true);

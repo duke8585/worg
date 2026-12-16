@@ -8,8 +8,8 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { Library } from "../../shared/exercise";
-import { type ProgramDoc, ProgramDocInputSchema, ProgramIdSchema, RHYTHM_DESCRIPTION, type Slot } from "../../shared/program/doc";
-import { ProgramOpSchema, programToMarkdown } from "../../shared/program/ops";
+import { type ProgramDoc, ProgramDocInputSchema, ProgramIdSchema, RHYTHM_DESCRIPTION, type Slot, SlotIdSchema } from "../../shared/program/doc";
+import { ProgramOpSchema, programToMarkdown, repeatedWeekSize } from "../../shared/program/ops";
 import { applyOverrides, notApplied, type OverrideResult, unavailableReason } from "../../shared/program/overrides";
 import { currentRuns, type Launch, type NextUp, nextUp, placeLabel, type ProgramRun, sectionOf, skipReason, slotLabel, whatsNext, type Workouts } from "../../shared/program/progress";
 import type { WorkoutDoc } from "../../shared/workout/doc";
@@ -22,6 +22,7 @@ const noProgram = (id: string): string => `No program "${id}". Use list_programs
 /** One override as get_program shows it, beside the raw (round-trippable) `overrides` list. */
 type Change = { index: number; describe: string; status: string };
 /** A slot's overrides replayed once on its workout's published doc, as changes; [] for a slot without overrides. */
+type Inspected = { slot: Slot; changes: Change[] };
 type Checks = (slot: Slot) => Change[];
 
 /** "applies" or "stale: <reason>", what get_program shows per override. */
@@ -102,6 +103,8 @@ function describeProgram(v: ProgramView, next: NextUp, workouts: Workouts, perso
     version: v.version,
     name: v.doc.name,
     rhythm: v.doc.rhythm ?? null,
+    notes: v.doc.notes ?? null,
+    can_undo_repeat: repeatedWeekSize(v.doc) !== undefined,
     mode: v.doc.mode,
     archived: v.archivedAt !== null,
     updated_by: v.updatedBy,
@@ -129,13 +132,14 @@ function describeProgram(v: ProgramView, next: NextUp, workouts: Workouts, perso
  * slot, so markdown, changes and warnings reuse it). One getMany for all of their workouts, and the library only when
  * some slot has overrides. An archived or unpublished workout has nothing to apply them to: every one is stale.
  */
-async function checksFor(store: McpContext["store"], library: () => Promise<Library>, docs: readonly ProgramDoc[]): Promise<Checks> {
-  const ids = [...new Set(docs.flatMap((d) => d.slots.filter((s) => s.overrides).map((s) => s.workout)))];
-  if (ids.length === 0) return () => [];
+async function checksFor(store: McpContext["store"], library: () => Promise<Library>, docs: readonly ProgramDoc[], inspected?: Inspected): Promise<Checks> {
+  const ids = [...new Set(docs.flatMap((d) => d.slots.filter((s) => s.overrides && s !== inspected?.slot).map((s) => s.workout)))];
+  if (ids.length === 0) return slot => slot === inspected?.slot ? inspected.changes : [];
   const [views, lib] = await Promise.all([store.getMany(ids), library()]);
   const byId = new Map(views.map((v) => [v.id, v]));
   const cache = new Map<Slot, Change[]>();
   return (slot) => {
+    if (slot === inspected?.slot) return inspected.changes;
     if (!slot.overrides) return [];
     const hit = cache.get(slot);
     if (hit) return hit;
@@ -174,13 +178,13 @@ export function registerProgramTools(server: McpServer, { db, user, store, progr
     .describe("The `version` from your last list_programs/get_program/edit result. A stale version is rejected with the current program; re-read and redo your change.");
 
   /** What every program read and write needs besides the views: their slots' availability and the person's runs. */
-  const progressOf = async (person: string, views: readonly ProgramView[]) => {
-    const [workouts, runs, checks] = await Promise.all([slotAvailability(store, views), latestRuns(db, person), checksFor(store, library, views.map((v) => v.doc))]);
+  const progressOf = async (person: string, views: readonly ProgramView[], inspected?: Inspected) => {
+    const [workouts, runs, checks] = await Promise.all([slotAvailability(store, views), latestRuns(db, person), checksFor(store, library, views.map((v) => v.doc), inspected)]);
     return { workouts, runs: currentRuns(views, runs), checks };
   };
   /** One program with `next` for `person`. */
-  const describeOne = async (v: ProgramView, person: string) => {
-    const { workouts, runs, checks } = await progressOf(person, [v]);
+  const describeOne = async (v: ProgramView, person: string, inspected?: Inspected) => {
+    const { workouts, runs, checks } = await progressOf(person, [v], inspected);
     return { described: describeProgram(v, nextUp(v.id, v.doc, runs, workouts), workouts, person, checks), checks };
   };
 
@@ -230,10 +234,10 @@ export function registerProgramTools(server: McpServer, { db, user, store, progr
     "- removeSlot{slotId}: runs of a removed slot stop counting (the result lists them in `removed`).",
     "- moveSlot{slotId, to, head?}: head true makes the slot the first slot of the section that starts right after its new place (dropped onto a section's top); head false makes it stop heading its section (the heading passes to the next slot). Both also work with `to` = its current position, to change only the section it belongs to.",
     "- updateSlot{slotId, workout?, label?, note?, overrides?}: repoint a slot to another workout, relabel it (label null clears), set its note (null clears) or replace its overrides (the whole list; [] or null clears; send the `overrides` list from get_program back as it is, minus or plus changes). Repointing to another workout clears the overrides unless the same op sends new ones. The slot keeps its id, so nobody loses their place.",
-    "- setSections{sections: [{from: slot id, title, note?}]}: replaces every section ([] clears). A section runs from its `from` slot to the slot before the next section; slots before the first belong to none.",
+    "- setSections{sections: [{from: slot id, title, note?}]}: replaces every section ([] clears). To move a divider change its from, preserving all other headings and notes. A section runs from its `from` slot to the slot before the next section; slots before the first belong to none.",
     "- undoRepeat{}: keep the first week and remove all headings and copies only for an intact default Week 1..N repeat. Removed slots stop counting toward progress.",
     '- repeatAsWeeks{times: 2..12, title?: "Week"}: the current slots are week 1; appends times-1 copies (workout and label only, no notes or overrides, fresh slot ids) and sets sections "Week 1" .. "Week N". Only on a program without sections.',
-    "Removing or moving the first slot of a section passes the section on to the slot after it, so the heading stays where it was.",
+    "Removing or moving the first slot of a section passes the section on to the slot after it, unless the section becomes empty, in which case its heading and note disappear.",
   ].join("\n");
 
   const PLAN_DOC = [
@@ -267,14 +271,27 @@ export function registerProgramTools(server: McpServer, { db, user, store, progr
     "get_program",
     {
       description:
-        "One program: version, name, rhythm, mode, `sections`, its slots with ids, workout names, `note`, `overrides` (as stored, round-trippable) and `changes` ([{index, describe, status}], status \"applies\" or \"stale: <reason>\", checked against the workout's current published version), markdown, and `next` for `person` (with its section and note).",
-      inputSchema: z.object({ id: ProgramId, person: Person }),
+        "One program: version, name, rhythm, notes, mode, can_undo_repeat, `sections`, its slots with ids, workout names, `note`, `overrides` (as stored, round-trippable) and `changes` ([{index, describe, status}], status \"applies\" or \"stale: <reason>\", checked against the workout's current published version), markdown, and `next` for `person` (with its section and note).",
+      inputSchema: z.object({
+        id: ProgramId,
+        person: Person,
+        inspect_slot: SlotIdSchema.optional().describe("Return inspection for this slot with revision_id, published and effective workout JSON. Compare them to see the exact changes a program start will apply."),
+      }),
       annotations: READ,
     },
-    async ({ id, person }) => {
+    async ({ id, person, inspect_slot }) => {
       const view = await programs.get(id);
       if (!view) return fail(noProgram(id));
-      return ok((await describeOne(view, person ?? user)).described);
+      if (!inspect_slot) return ok((await describeOne(view, person ?? user)).described);
+      const slot = view.doc.slots.find(s => s.id === inspect_slot);
+      if (!slot) return fail(`No slot "${inspect_slot}" in program "${id}".`);
+      const workout = await store.get(slot.workout);
+      if (!workout?.published || workout.archivedAt !== null) return fail(`Slot ${inspect_slot} has no runnable published workout.`);
+      const { doc, revisionId } = workout.published;
+      const applied = slot.overrides ? applyOverrides(doc, slot.overrides, await library()) : { doc, results: [] };
+      const changes = changesOf(applied.results);
+      const { described } = await describeOne(view, person ?? user, { slot, changes });
+      return ok({ ...described, inspection: { slot: slot.id, revision_id: revisionId, published: doc, effective: applied.doc } });
     },
   );
   server.registerTool(

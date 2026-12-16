@@ -29,7 +29,7 @@ shared/                         domain logic, imported by Worker and SPA; no I/O
     demos.ts                    help page examples (one per kind and sets variant) + their in-memory library
   program/
     doc.ts                      ProgramDoc v2 (slots with never-reused ids, note, overrides; sections) + ProgramDocInput + ProgramTag; readProgramDoc via storedDoc
-    ops.ts                      ProgramOp union (incl. setSections, repeatAsWeeks), applyProgramOps (pure, all-or-nothing), buildProgramDoc, programToMarkdown
+    ops.ts                      ProgramOp union (incl. setSections, repeatAsWeeks, undoRepeat), applyProgramOps (pure, all-or-nothing), buildProgramDoc, programToMarkdown
     overrides.ts                applyOverrides / describeOverride: a slot's overrides replayed on a workout doc through applyOps, guarded
     progress.ts                 nextUp / whatsNext / tagFor: where a person stands, derived from their tagged runs; sectionOf, placeLabel
   runner/
@@ -65,6 +65,10 @@ src/                            SPA (React + idb, like fridge-door)
   pages/ProgramsPage.tsx        my next slot per program, most due first, Start
   pages/ProgramPage.tsx         next for me + the program editor (section headings, slot notes, program changes)
   components/SaveStatus.tsx     Notice, SaveStatus, statusOf, SavePill, NoticeBanner: shared by both editors
+  builder/programRows.ts        map mixed workout and divider drops to program operations
+  components/WorkoutInspector.tsx  full-screen comparison with folding and scroll restoration
+  lib/jsonChanges.ts            unified line diff with independent line numbers
+  components/ConfirmAction.tsx  two-tap removal, discard and archive chip
   components/program.tsx        runHref, NextLine, StartLink, SkippedNote, slotChanges, PlanChanges
   builder/kindEditors.tsx *     per-kind field editors, mapped type over BlockKind (compile error if missing)
   builder/BlockCard.tsx         generic block chrome: drag, add/remove items, filler buttons
