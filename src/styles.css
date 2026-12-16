@@ -2653,9 +2653,13 @@ fieldset.chips {
 .plan-changes li.stale {
   color: var(--warn);
 }
+/* Same tap size as the other icon buttons, though the line around it is small type. */
 .plan-changes .icon {
-  min-width: 2rem;
-  padding: 0.1rem;
+  flex: none;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0.25rem;
+  font-size: 1.1rem;
 }
 .run-plan {
   display: grid;

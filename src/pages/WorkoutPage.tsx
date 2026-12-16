@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Markdown } from "../components/Markdown";
 import { exerciseLabel } from "../../shared/exercise";
-import { programsUsing, usesText } from "../../shared/program/progress";
+import { programsUsing, slotsText, usesText } from "../../shared/program/progress";
 import { kindLabel, summarizeBlock } from "../../shared/kinds/registry";
 import { type WorkoutView, workoutApi, type WriteOutcome } from "../builder/workoutApi";
 import { ConfirmAction } from "../components/ConfirmAction";
@@ -120,7 +120,7 @@ export function WorkoutPage({ id, data }: { id: string; data: Snapshot }) {
           {usedBy.map((p, n) => (
             <span key={p.id}>
               {n > 0 && "; "}
-              <Link href={`/programs/${encodeURIComponent(p.id)}`}>{p.name}</Link> ({p.slots.map((x) => x.label).join(", ")})
+              <Link href={`/programs/${encodeURIComponent(p.id)}`}>{p.name}</Link> ({slotsText(p.slots)})
             </span>
           ))}
           {archived && ": skipped there until restored"}

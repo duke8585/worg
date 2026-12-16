@@ -11,7 +11,7 @@ import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, us
 import { exerciseLabel, type Library } from "../../shared/exercise";
 import type { ProgramTag } from "../../shared/program/doc";
 import { applyOverrides, type OverrideResult } from "../../shared/program/overrides";
-import { placeLabel, sectionOf, slotLabel, tagFor } from "../../shared/program/progress";
+import { placeLabel, sectionOf, tagFor } from "../../shared/program/progress";
 import { compileTimeline } from "../../shared/runner/compile";
 import { type PlayerEvent, type PlayerState, start, step, view } from "../../shared/runner/player";
 import type { Line, Timeline, Segment } from "../../shared/runner/timeline";
@@ -39,7 +39,7 @@ type Counted = { tag: ProgramTag; program: string; slot: string };
 function resolve(data: Snapshot, tag: ProgramTag): Counted | null {
   const program = data.programs.find((p) => p.id === tag.programId);
   const slot = program?.doc.slots.find((s) => s.id === tag.slotId);
-  return program && slot ? { tag, program: program.doc.name, slot: slotLabel(program.doc, slot) } : null;
+  return program && slot ? { tag, program: program.doc.name, slot: placeLabel(program.doc, slot) } : null;
 }
 
 /**
@@ -132,7 +132,14 @@ export function RunPage({ id, data, from }: { id: string; data: Snapshot; from: 
         back,
         confirmLeave: true,
         banner: null,
-        plan: plan ? <PlanSummary plan={plan} /> : unapplied ? <p className="small muted">This slot has program changes; start it from the program to apply them.</p> : null,
+        plan: plan ? (
+          <PlanSummary plan={plan} />
+        ) : unapplied && counted ? (
+          <p className="small muted">
+            {counted.program} · {counted.slot} has program changes for this workout. They apply only when you start it from{" "}
+            <Link href={`/programs/${encodeURIComponent(counted.tag.programId)}`}>the program</Link>.
+          </p>
+        ) : null,
         planLine: plan ? [plan.place, plan.note].filter(Boolean).join(" · ") : null,
         finish: (early) => <Finish workout={workout} early={early} counted={counted} />,
       }}

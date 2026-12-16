@@ -1,24 +1,20 @@
 /** Program bits the Programs page, the program page and the runner share. */
 import type { ProgramDoc, Slot } from "../../shared/program/doc";
-import { applyOverrides, type OverrideResult } from "../../shared/program/overrides";
-import { type Launch, type NextUp, placeLabel, type SkippedSlot, slotLabel, startOf, workoutName } from "../../shared/program/progress";
+import { applyOverrides, notApplied, type OverrideResult, unavailableReason } from "../../shared/program/overrides";
+import { type Launch, type NextUp, placeLabel, type SkippedSlot, skipReason, startOf, workoutName } from "../../shared/program/progress";
 import { Link } from "../lib/router";
 import type { Snapshot } from "../store/snapshot";
 
 /**
  * A slot's overrides replayed on its workout's published doc in the run list (what a run from the program would play).
- * A workout outside the run list (archived, unpublished) has nothing to apply them to: every one is not applied.
+ * A workout outside the run list (archived, unpublished) has nothing to apply them to: every one is not applied, with
+ * the same reason MCP gives.
  */
 export function slotChanges(data: Snapshot, slot: Slot): OverrideResult[] {
   if (!slot.overrides) return [];
   const w = data.workouts.find((x) => x.id === slot.workout);
   if (w) return applyOverrides(w.doc, slot.overrides, data.library).results;
-  return slot.overrides.map((override) => ({
-    override,
-    ok: false,
-    reason: "the workout has no published version to apply it to",
-    describe: `${override.op === "setPrescription" ? `item ${override.itemId}` : `block ${override.blockId}`}: ${JSON.stringify(override.op === "setPrescription" ? override.prescription : override.patch)}`,
-  }));
+  return notApplied(slot.overrides, unavailableReason(skipReason(data.availability, slot.workout) ?? "missing"), data.library);
 }
 
 /**
@@ -101,7 +97,7 @@ export function SkippedNote({ doc, skipped, data }: { doc: ProgramDoc; skipped: 
   if (skipped.length === 0) return null;
   return (
     <span className="small skipped">
-      Skipping {skipped.map((s) => `${slotLabel(doc, s.slot)} · ${workoutName(data.availability, s.slot.workout)} (${s.reason})`).join(", ")}
+      Skipping {skipped.map((s) => `${placeLabel(doc, s.slot)} · ${workoutName(data.availability, s.slot.workout)} (${s.reason})`).join(", ")}
     </span>
   );
 }

@@ -9,11 +9,12 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MAX_SLOTS, type Section, type Slot } from "../../shared/program/doc";
-import { nextUp, skipReason, slotLabel, workoutName } from "../../shared/program/progress";
+import { nextUp, placeLabel, skipReason, slotInSection, workoutName } from "../../shared/program/progress";
 import { lift, useSortDrag } from "../builder/drag";
 import { TextField } from "../builder/fields";
 import { Grip } from "../builder/Grip";
 import { programApi } from "../builder/programApi";
+import { nextSectionTitle } from "../../shared/program/ops";
 import { useProgramEdit } from "../builder/useProgramEdit";
 import { ConfirmAction } from "../components/ConfirmAction";
 import { Markdown } from "../components/Markdown";
@@ -78,22 +79,66 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
   const remove = (slot: Slot): void => {
     const ran = data.myRuns.some((r) => r.programId === program.id && r.slotId === slot.id);
     const warning = ran ? " Your runs of it stop counting, so your place moves back to your last run of another slot." : "";
-    if (confirm(`Remove ${slotLabel(doc, slot)} · ${name(slot.workout)} from ${doc.name}?${warning}`)) {
+    if (confirm(`Remove ${placeLabel(doc, slot)} · ${name(slot.workout)} from ${doc.name}?${warning}`)) {
       setOpen(null);
       dispatch([{ op: "removeSlot", slotId: slot.id }]);
     }
   };
 
+  const sections = doc.sections ?? [];
+  const starts = new Map(sections.map((s) => [s.from, s]));
+  /**
+   * A section heading at `slot` that has no other slot to pass to (its next slot is missing or heads another section):
+   * moving the slot out drops the heading, so ask first. True = go ahead.
+   */
+  const headingMayGo = useCallback(
+    (slot: Slot): boolean => {
+      const section = (doc.sections ?? []).find((s) => s.from === slot.id);
+      if (!section) return true;
+      const follower = doc.slots[doc.slots.indexOf(slot) + 1];
+      if (follower && !(doc.sections ?? []).some((s) => s.from === follower.id)) return true;
+      return confirm(`${section.title} has no other workouts; moving this one out removes the heading. Continue?`);
+    },
+    [doc],
+  );
+
+  // A drop right before a section's first slot (the line shows inside the section) makes the slot that section's first.
   const onDrop = useCallback(
     (slotId: string, _list: string, to: number) => {
-      if (doc.slots.findIndex((s) => s.id === slotId) !== to) dispatch([{ op: "moveSlot", slotId, to }]);
+      const slot = doc.slots.find((s) => s.id === slotId);
+      if (!slot) return;
+      const target = doc.slots.filter((s) => s !== slot)[to];
+      const head = target !== undefined && (doc.sections ?? []).some((s) => s.from === target.id);
+      if (doc.slots.indexOf(slot) === to && !head) return;
+      if (headingMayGo(slot)) dispatch([{ op: "moveSlot", slotId, to, ...(head ? { head: true } : {}) }]);
     },
-    [doc, dispatch],
+    [doc, dispatch, headingMayGo],
   );
   const { drag, handleProps } = useSortDrag("slots", onDrop);
 
-  const sections = doc.sections ?? [];
-  const starts = new Map(sections.map((s) => [s.from, s]));
+  /**
+   * One step up or down, across a section boundary too: up on a section's first slot leaves the order and passes the
+   * heading to the next slot (the slot joins the end of the previous section); down on a section's last slot makes it
+   * the next section's first slot. Within a section a plain swap; moving up onto a section's first slot takes its place
+   * as the section's first.
+   */
+  const moveUp = (slot: Slot, n: number): void => {
+    if (starts.has(slot.id)) {
+      if (headingMayGo(slot)) dispatch([{ op: "moveSlot", slotId: slot.id, to: n, head: false }]);
+      return;
+    }
+    const above = doc.slots[n - 1];
+    if (above) dispatch([{ op: "moveSlot", slotId: slot.id, to: n - 1, ...(starts.has(above.id) ? { head: true } : {}) }]);
+  };
+  const moveDown = (slot: Slot, n: number): void => {
+    const below = doc.slots[n + 1];
+    if (!below) return;
+    if (starts.has(below.id)) {
+      if (headingMayGo(slot)) dispatch([{ op: "moveSlot", slotId: slot.id, to: n, head: true }]);
+      return;
+    }
+    dispatch([{ op: "moveSlot", slotId: slot.id, to: n + 1 }]);
+  };
   const setSections = (next: Section[]): void => dispatch([{ op: "setSections", sections: next }]);
   /** `note: null` clears the note. */
   const patchSection = (from: string, patch: { title?: string; note?: string | null }): void =>
@@ -104,10 +149,7 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
         return { from, title: patch.title ?? s.title, ...(note ? { note } : {}) };
       }),
     );
-  const addSection = (slot: Slot, n: number): void => {
-    const before = sections.filter((s) => doc.slots.findIndex((x) => x.id === s.from) < n).length;
-    setSections([...sections, { from: slot.id, title: `Week ${before + 1}` }]);
-  };
+  const addSection = (slot: Slot): void => setSections([...sections, { from: slot.id, title: nextSectionTitle(sections) }]);
   const repeatAsWeeks = (): void => {
     const answer = prompt(`Repeat these ${doc.slots.length} workouts as how many weeks in total? (2 to 12)`, "4");
     if (answer === null) return;
@@ -163,7 +205,7 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
           <ol className={`rows slots${drag && drag.index === doc.slots.length - 1 ? " drop-end" : ""}`} data-sort-list="slots:all">
             {doc.slots.flatMap((slot, n) => {
               const section = starts.get(slot.id);
-              const head = section ? [<SectionHead key={`sec-${slot.id}`} section={section} open={open === `sec:${slot.id}`} onToggle={() => setOpen(open === `sec:${slot.id}` ? null : `sec:${slot.id}`)} onPatch={(patch) => patchSection(slot.id, patch)} onRemove={() => setSections(sections.filter((s) => s.from !== slot.id))} />] : [];
+              const head = section ? [<SectionHead key={`sec-${slot.id}`} section={section} open={open === `sec:${slot.id}`} onToggle={() => setOpen(open === `sec:${slot.id}` ? null : `sec:${slot.id}`)} onPatch={(patch) => patchSection(slot.id, patch)} onRemove={() => confirm(`Remove the heading ${section.title}? Its workouts stay where they are.`) && setSections(sections.filter((s) => s.from !== slot.id))} />] : [];
               const why = skipReason(data.availability, slot.workout);
               const isNext = next.state === "next" && next.slot.id === slot.id;
               const run = data.workouts.find((w) => w.id === slot.workout);
@@ -180,8 +222,8 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
                   style={lift(dragging, drag?.dy ?? 0)}
                 >
                   <div className="slot-main">
-                    <Grip label={`Drag ${slotLabel(doc, slot)}, ${name(slot.workout)}`} {...handleProps(slot.id)} />
-                    <span className="slot-chip">{slotLabel(doc, slot)}</span>
+                    <Grip label={`Drag ${placeLabel(doc, slot)}, ${name(slot.workout)}`} {...handleProps(slot.id)} />
+                    <span className="slot-chip">{slotInSection(doc, slot)}</span>
                     <span className="slot-name">
                       {run ? <Link href={`/workouts/${encodeURIComponent(slot.workout)}`}>{name(slot.workout)}</Link> : name(slot.workout)}
                       {isNext && <span className="badge">next</span>}
@@ -200,7 +242,7 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
                         results={changes}
                         onRemove={(k) => {
                           const rest = (slot.overrides ?? []).filter((_, i) => i !== k);
-                          if (confirm(`Remove this change from ${slotLabel(doc, slot)}? ${changes[k]?.describe ?? ""}`)) dispatch([{ op: "updateSlot", slotId: slot.id, overrides: rest }]);
+                          if (confirm(`Remove this change from ${placeLabel(doc, slot)}? ${changes[k]?.describe ?? ""}`)) dispatch([{ op: "updateSlot", slotId: slot.id, overrides: rest }]);
                         }}
                       />
                     </div>
@@ -224,7 +266,15 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
                       <label className="field-label" htmlFor={`w-${slot.id}`}>
                         Workout
                       </label>
-                      <select id={`w-${slot.id}`} value={slot.workout} onChange={(e) => dispatch([{ op: "updateSlot", slotId: slot.id, workout: e.target.value }])}>
+                      <select
+                        id={`w-${slot.id}`}
+                        value={slot.workout}
+                        onChange={(e) => {
+                          const count = slot.overrides?.length ?? 0;
+                          const ask = `This slot's ${count === 1 ? "change is" : `${count} changes are`} for ${name(slot.workout)} and will be removed. Change the workout?`;
+                          if (count === 0 || confirm(ask)) dispatch([{ op: "updateSlot", slotId: slot.id, workout: e.target.value }]);
+                        }}
+                      >
                         {!run && <option value={slot.workout}>{name(slot.workout)}</option>}
                         {data.workouts.map((w) => (
                           <option key={w.id} value={w.id}>
@@ -232,17 +282,17 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
                           </option>
                         ))}
                       </select>
-                      <p className="small muted">Changing the workout keeps everyone's place.</p>
+                      <p className="small muted">Changing the workout keeps everyone's place{slot.overrides ? " and removes this slot's changes" : ""}.</p>
                       <div className="slot-move">
-                        <button type="button" disabled={n === 0} onClick={() => dispatch([{ op: "moveSlot", slotId: slot.id, to: n - 1 }])}>
+                        <button type="button" disabled={n === 0 && !section} onClick={() => moveUp(slot, n)}>
                           ↑ Move up
                         </button>
-                        <button type="button" disabled={n === doc.slots.length - 1} onClick={() => dispatch([{ op: "moveSlot", slotId: slot.id, to: n + 1 }])}>
+                        <button type="button" disabled={n === doc.slots.length - 1} onClick={() => moveDown(slot, n)}>
                           ↓ Move down
                         </button>
                       </div>
                       {!section && (
-                        <button type="button" className="start-section" onClick={() => addSection(slot, n)}>
+                        <button type="button" className="start-section" onClick={() => addSection(slot)}>
                           Start a week/section here
                         </button>
                       )}
