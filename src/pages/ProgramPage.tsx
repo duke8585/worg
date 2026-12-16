@@ -6,7 +6,7 @@
  * Plans: slots are grouped under their section headings, each slot shows its
  * note and its program changes (overrides, authored through MCP) checked against the run list's workout; changes are read-only here.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { MAX_SECTIONS, MAX_SLOTS, type Section, type Slot } from "../../shared/program/doc";
 import { WorkoutInspector } from "../components/WorkoutInspector";
 import { nextUp, placeLabel, skipReason, slotInSection, workoutName } from "../../shared/program/progress";
@@ -80,40 +80,41 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
   const [adding, setAdding] = useState("");
   const name = (workout: string): string => workoutName(data.availability, workout);
 
-  const removalPrompt = (slot: Slot): string => {
-    const ran = data.myRuns.some((r) => r.programId === program.id && r.slotId === slot.id);
-    const warning = ran ? " Your runs of it stop counting, so your place moves back to your last run of another slot." : "";
-    return `Remove ${placeLabel(doc, slot)} · ${name(slot.workout)} from ${doc.name}?${warning}`;
-  };
-
   const sections = doc.sections ?? [];
   const starts = new Map(sections.map((s) => [s.from, s]));
-  /**
-   * A section heading at `slot` that has no other slot to pass to (its next slot is missing or heads another section):
-   * moving the slot out drops the heading, so ask first. True = go ahead.
-   */
-  const headingMayGo = useCallback(
-    (slot: Slot): boolean => {
-      const section = (doc.sections ?? []).find((s) => s.from === slot.id);
-      if (!section) return true;
-      const follower = doc.slots[doc.slots.indexOf(slot) + 1];
-      if (follower && !(doc.sections ?? []).some((s) => s.from === follower.id)) return true;
-      return confirm(`${section.title} has no other workouts; moving this one out removes the heading. Continue?`);
-    },
-    [doc],
-  );
+  const headingLoss = (slot: Slot): string => {
+    const section = starts.get(slot.id);
+    const follower = doc.slots[doc.slots.indexOf(slot) + 1];
+    if (!section || (follower && !starts.has(follower.id))) return "";
+    return ` This also removes the “${section.title}” heading${section.note ? " and its note" : ""}.`;
+  };
+  const removalPrompt = (slot: Slot): string => {
+    const ran = data.myRuns.some((r) => r.programId === program.id && r.slotId === slot.id);
+    const warning = ran ? " Your runs of this slot stay in history but stop counting toward progress." : "";
+    return `Remove ${placeLabel(doc, slot)} · ${name(slot.workout)} from ${doc.name}?${headingLoss(slot)}${warning}`;
+  };
+  const headingMayGo = (slot: Slot) => {
+    const loss = headingLoss(slot);
+    return !loss || confirm(`Move this workout?${loss}`);
+  };
+  const destinations = () => doc.slots.map((slot, n) => (
+    <option key={slot.id} value={slot.id} disabled={starts.has(slot.id)}>
+      {n + 1}. {placeLabel(doc, slot)} · {name(slot.workout)} {starts.has(slot.id) ? "(already has a divider)" : ""}
+    </option>
+  ));
 
   const rows = programRows(doc);
   const { drag, handleProps } = useSortDrag("slots", (id, _list, index) => {
     const ops = programDrop(rows, id, index);
-    if (!ops) return alert("Each week needs a workout. Drop the heading directly above a workout, away from other headings.");
+    if (!ops) return;
     if (!ops.length) return;
     const slot = doc.slots.find(s => s.id === id);
     if (slot && !headingMayGo(slot)) return;
     setOpen(null);
     dispatch(ops);
   });
-  const beforeId = drag && rows.filter(row => row.id !== drag.id)[drag.index]?.id;
+  const invalidDrop = drag && programDrop(rows, drag.id, drag.index) === null;
+  const beforeId = drag && !invalidDrop && rows.filter(row => row.id !== drag.id)[drag.index]?.id;
 
   /**
    * One step up or down, across a section boundary too: up on a section's first slot leaves the order and passes the
@@ -206,12 +207,24 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
         {doc.slots.length === 0 ? (
           <p className="muted small">No workouts yet.</p>
         ) : (
-          <ol className={`rows slots${drag && drag.index === rows.length - 1 ? " drop-end" : ""}`} data-sort-list="slots:all">
+          <ol className={`rows slots${drag && !invalidDrop && drag.index === rows.length - 1 ? " drop-end" : ""}`} data-sort-list="slots:all">
             {doc.slots.flatMap((slot, n) => {
               const section = starts.get(slot.id);
               const sid = `sec:${slot.id}`;
               const head = section ? [<li key={sid} data-sort-id={sid} className={`section-head${drag?.id === sid ? " dragging" : ""}${beforeId === sid ? " drop-before" : ""}`} style={lift(drag?.id === sid, drag?.dy ?? 0)}>
-                <SectionHead grip={<Grip label={`Drag ${section.title}`} {...handleProps(sid)} />} section={section} open={open === `sec:${slot.id}`} onToggle={() => setOpen(open === `sec:${slot.id}` ? null : `sec:${slot.id}`)} onPatch={(patch) => patchSection(slot.id, patch)} onRemove={() => confirm(`Remove the heading ${section.title}? Its workouts stay where they are.`) && setSections(sections.filter((s) => s.from !== slot.id))} /></li>] : [];
+                <SectionHead move={open === sid && (
+                  <label>Move divider before
+                    <select value="" onChange={e => {
+                      const from = e.target.value;
+                      if (!from || starts.has(from)) return;
+                      setSections(sections.map(s => s === section ? { ...s, from } : s));
+                      setOpen(null);
+                    }}>
+                      <option value="">Choose a workout…</option>
+                      {destinations()}
+                    </select>
+                  </label>
+                )} invalid={drag?.id === sid && !!invalidDrop} grip={<Grip label={`Drag ${section.title}`} {...handleProps(sid)} />} section={section} open={open === `sec:${slot.id}`} onToggle={() => setOpen(open === `sec:${slot.id}` ? null : `sec:${slot.id}`)} onPatch={(patch) => patchSection(slot.id, patch)} onRemove={() => confirm(`Remove the heading ${section.title}? Its workouts stay where they are.`) && setSections(sections.filter((s) => s.from !== slot.id))} /></li>] : [];
               const why = skipReason(data.availability, slot.workout);
               const isNext = next.state === "next" && next.slot.id === slot.id;
               const run = data.workouts.find((w) => w.id === slot.workout);
@@ -230,7 +243,7 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
                     <Grip label={`Drag ${placeLabel(doc, slot)}, ${name(slot.workout)}`} {...handleProps(slot.id)} />
                     <span className="slot-chip">{slotInSection(doc, slot)}</span>
                     <span className="slot-name">
-                      {run ? <Link href={`/workouts/${encodeURIComponent(slot.workout)}`}>{name(slot.workout)}</Link> : name(slot.workout)}
+                      {run ? <Link href={`/workouts/${encodeURIComponent(slot.workout)}`}>{name(slot.workout)}{changes.length > 0 && <span className="small muted"> · Base workout</span>}</Link> : name(slot.workout)}
                       {isNext && <span className="badge">next</span>}
                       {why && <span className="badge archived">{why}</span>}
                     </span>
@@ -359,9 +372,7 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
                     requestAnimationFrame(() => document.querySelector(`[data-sort-id="sec:${slot.id}"]`)?.scrollIntoView({ block: "center" }));
                   }}>
                     <option value="">Choose a workout…</option>
-                    {doc.slots.map((slot, n) => <option key={slot.id} value={slot.id} disabled={starts.has(slot.id)}>
-                      {n + 1}. {name(slot.workout)} {starts.has(slot.id) ? "(already has a divider)" : ""}
-                    </option>)}
+                    {destinations()}
                   </select>
                 </label>}
             </div>
@@ -436,13 +447,14 @@ function Editor({ program: latest, data }: { program: ProgramRow; data: Snapshot
 }
 
 /** A section heading over its slots: title and note, edited and removed from its own ⋯ panel. */
-function SectionHead({ grip, section, open, onToggle, onPatch, onRemove }: { grip: React.ReactNode; section: Section; open: boolean; onToggle: () => void; onPatch: (patch: { title?: string; note?: string | null }) => void; onRemove: () => void }) {
+function SectionHead({ move, invalid, grip, section, open, onToggle, onPatch, onRemove }: { move: React.ReactNode; invalid: boolean; grip: React.ReactNode; section: Section; open: boolean; onToggle: () => void; onPatch: (patch: { title?: string; note?: string | null }) => void; onRemove: () => void }) {
   return (
     <>
       <div className="section-main">
         {grip}
         <span className="section-title">
           <strong>{section.title}</strong>
+          {invalid && <span className="small">Drop above a workout without a divider.</span>}
           {section.note && <span className="small muted">{section.note}</span>}
         </span>
         <button type="button" className={`ghost icon${open ? " on" : ""}`} aria-label={`Edit ${section.title}`} aria-expanded={open} onClick={onToggle}>
@@ -451,6 +463,7 @@ function SectionHead({ grip, section, open, onToggle, onPatch, onRemove }: { gri
       </div>
       {open && (
         <div className="slot-edit">
+          {move}
           <TextField label="Heading" value={section.title} required maxLength={40} onCommit={(title) => onPatch({ title })} />
           <TextField
             label="Note"

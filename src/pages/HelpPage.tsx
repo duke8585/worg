@@ -62,7 +62,7 @@ function Plans() {
       <h3>Weeks</h3>
       <p>
         Headings like "Week 1" group the workouts of a program. <strong>Repeat as weeks</strong> (next to Add, while a program has no headings) takes the workouts you have as week 1 and adds the
-        other weeks as copies, each under its own heading. Only the workouts and their labels are copied: notes and program changes stay with week 1. Use <strong>Undo repeat</strong> next to Add to keep week 1 and remove the copies and headings. It stays available after reload while the copies and headings are unchanged. Use <strong>Add divider</strong> next to Add and choose which workout starts the week. Each workout can have one divider. Use its ⋯ menu to rename it, add a note or remove it.
+        other weeks as copies, each under its own heading. Only the workouts and their labels are copied: notes and program changes stay with week 1. Use <strong>Undo repeat</strong> next to Add to keep week 1 and remove the copies and headings. It stays available after reload while the copies and headings are unchanged. Use <strong>Add divider</strong> next to Add and choose which workout starts the week. Each workout can have one divider. Use its ⋯ menu to move it before another workout, rename it, add a note or remove it.
       </p>
       <p>
         To move a workout into the next or previous week, use Move up / Move down in its ⋯ menu (one step crosses into the neighbouring week) or drag it: drop above a heading to finish the previous week or below it to start the next. Drag a heading by its grip to change where the week starts. Each week needs at least one workout.

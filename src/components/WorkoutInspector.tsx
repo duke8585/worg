@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { exerciseLabel } from "../../shared/exercise";
 import type { ProgramDoc } from "../../shared/program/doc";
 import { applyOverrides } from "../../shared/program/overrides";
 import { placeLabel } from "../../shared/program/progress";
@@ -16,6 +17,13 @@ export function WorkoutInspector({ data, program, id }: { data: Snapshot; progra
   const ids = new Set(doc.blocks.flatMap(block => block.items.map(item => item.exercise)));
   const exercises = Array.from(ids, key => data.library.get(key));
   const changes = jsonChanges(run.doc, doc);
+  function fieldName(path: string) {
+    const match = /^workout\.blocks\[(\d+)\](?:\.items\[(\d+)\])?/.exec(path);
+    if (!match) return doc.name;
+    const block = doc.blocks[Number(match[1])];
+    const item = block?.items[Number(match[2])];
+    return item ? exerciseLabel(data.library, item.exercise) : block?.title || `Block ${Number(match[1]) + 1}`;
+  }
   const json = JSON.stringify(view === "Changes" ? changes : view === "Original" ? { workout: run.doc, exercises } : { slot, workout: doc, exercises, changes: results }, null, 2);
   return (
     <section className="workout-inspector">
@@ -35,7 +43,7 @@ export function WorkoutInspector({ data, program, id }: { data: Snapshot; progra
         <PlanChanges results={results} />
         {!changes.length && <p>No differences from the published workout.</p>}
         {changes.map(change => <pre key={change.path}>
-          <strong>{change.path}</strong>
+          <strong>{fieldName(change.path)}</strong><br />{change.path}
           {change.before !== undefined && <span className="diff-old">− {JSON.stringify(change.before)}</span>}
           {change.after !== undefined && <span className="diff-new">+ {JSON.stringify(change.after)}</span>}
         </pre>)}
