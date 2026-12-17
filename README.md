@@ -51,9 +51,9 @@ Checks: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`.
 
 ## Deploy your own
 
-You need a Cloudflare account (the Workers free plan is enough to start) and an OAuth app for login, either a GitHub App or a Google OAuth client, both free.
-Point Claude Code at [`docs/DEPLOY.md`](docs/DEPLOY.md) and it runs the rest: creating the D1 database and KV namespace, filling in `wrangler.jsonc`, setting secrets, migrating, deploying and seeding.
-Only the browser steps are yours: `wrangler login` and creating the OAuth app.
+- a Cloudflare account (free plan)
+- a login provider: a GitHub App or a Google OAuth client (both free)
+- point Claude Code at [`docs/DEPLOY.md`](docs/DEPLOY.md) and it does the rest; you only click through `wrangler login` and create the OAuth app
 
 ## Docs
 
