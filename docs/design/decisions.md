@@ -1,8 +1,8 @@
 # worg - design decisions (grounding)
 
 worg ("workout-organizer") is a household workout app on Cloudflare Workers.
-It succeeds two earlier apps: exercise-blocks (EB, `/Users/solaris/devel/exercise-blocks`, a GitHub Pages SPA with an exercise library, random routine generator, A/B presets and a timer) and workout_organizer (WO, github.com/duke8585/workout_organizer, a React builder with typed workout sections; README only, the code is not reused).
-The stack and patterns are copied from fridge-door (`/Users/solaris/devel/fridge-door`), a household recipe app on the same platform.
+It succeeds two earlier apps: exercise-blocks (EB, [github.com/duke8585/exercise-blocks](https://github.com/duke8585/exercise-blocks), a GitHub Pages SPA with an exercise library, random routine generator, A/B presets and a timer) and workout_organizer (WO, github.com/duke8585/workout_organizer, a React builder with typed workout sections; README only, the code is not reused).
+The stack and patterns are copied from fridge-door ([github.com/duke8585/fridge-door](https://github.com/duke8585/fridge-door), a household recipe app on the same platform).
 
 Decisions below were agreed with the owner on 2026-11-26.
 
