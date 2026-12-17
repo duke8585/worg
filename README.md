@@ -4,6 +4,8 @@ A workout organizer for a small household, running on one Cloudflare Worker.
 You build workouts from typed blocks, run them on your phone with a timer that beeps, and follow programs that remember where each person stands.
 Claude can read and write all of it through a built-in MCP server.
 
+[Watch the 66-second walkthrough](docs/walkthrough.mp4) · Programs, exercises and a timed workout (silent MP4, 3.4 MB).
+
 <p>
   <img src="docs/screenshots/programs.png" width="200" alt="Programs: the next workout per program, with a Start button">
   <img src="docs/screenshots/workout.png" width="200" alt="A workout with its blocks and exercises">
