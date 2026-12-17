@@ -49,6 +49,12 @@ Then go to Programs, pick one and press Start.
 
 Checks: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`.
 
+## Deploy your own
+
+- a Cloudflare account (free plan)
+- a login provider: a GitHub App or a Google OAuth client (both free)
+- point Claude Code at [`docs/DEPLOY.md`](docs/DEPLOY.md) and it does the rest; you only click through `wrangler login` and create the OAuth app
+
 ## Docs
 
 | Doc | Read it for |
