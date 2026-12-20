@@ -40,7 +40,7 @@ Each kind lives in its own file under `shared/kinds/`, and `registry.ts` is the 
 |---|---|---|
 | `free` | stopwatch or target duration, tap done | 10 min handstand practice |
 | `timed` | work/rest x rounds, items cycle A -> B -> C | 45s on / 15s off circuit, tabata |
-| `emom` | minute *m* plays item *m mod n* | 8 min: pull-ups, push-ups alternating |
+| `emom` | rotate one exercise per interval, or set `allEachMinute: true` to do the whole list on one clock each time (manual side changes for multiple items) | 8 min: pull-ups, push-ups alternating |
 | `amrap` | one countdown, tap a round counter | 12 min of burpees + squats |
 | `sets` | sets x targets, rest timer between sets | 4 x 8 @ 16kg, supersets, pyramid, drop |
 

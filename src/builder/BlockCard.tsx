@@ -3,6 +3,7 @@
  * add/fill buttons. Kind-specific fields and prescriptions come from KIND_EDITORS; everything else here is kind-blind
  * and dispatches the structural ops of shared/workout/ops.ts.
  */
+import { itemLimit } from "../../shared/itemLimits";
 import { ConfirmAction } from "../components/ConfirmAction";
 import { useState } from "react";
 import { exerciseLabel, type Library } from "../../shared/exercise";
@@ -22,7 +23,7 @@ export type BlockActions = {
   fill: (block: Block, mode: "random" | "search") => void;
 };
 
-const MAX_ITEMS = 20;
+
 
 export function blockName(b: Block): string {
   return b.title?.trim() || kindLabel(b.kind);
@@ -62,7 +63,7 @@ export function BlockCard({
   const dropHere = blockDrag !== null && !draggingBlock && blockDrag.list === "all";
   const myItemsDrop = itemDrag !== null && itemDrag.list === block.id;
   const siblings = block.items.filter((i) => i.id !== itemDrag?.id);
-  const room = MAX_ITEMS - block.items.length;
+  const room = itemLimit(block.kind) - block.items.length;
   const move = (to: number): void => dispatch([{ op: "moveBlock", blockId: block.id, to }]);
 
   return (
@@ -173,7 +174,7 @@ export function BlockCard({
                     >
                       <option value="">Move to...</option>
                       {blocks.map((b, n) =>
-                        b.id === block.id || b.items.length >= MAX_ITEMS ? null : (
+                        b.id === block.id || b.items.length >= itemLimit(b.kind) ? null : (
                           <option key={b.id} value={b.id}>
                             {n + 1}. {blockName(b)}
                           </option>

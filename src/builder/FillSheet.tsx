@@ -43,7 +43,7 @@ export function FillSheet({
   // `seed` re-rolls the random pick; filter is rebuilt each render from groups/equipment, so those are the deps.
   // biome-ignore lint/correctness/useExhaustiveDependencies: see above
   const op = useMemo(() => {
-    if (room === 0) return { error: "This block is full (20 exercises)." };
+    if (room === 0) return { error: "This block is full." };
     if (mode === "search" && query.trim() === "") return { error: "Type what to search for." };
     return fillOp(doc, blockId, mode === "random" ? { mode, filter, count } : { mode, query: query.trim(), filter, count }, lib, Math.random);
   }, [doc, blockId, mode, query, groups, equipment, count, lib, room, seed]);

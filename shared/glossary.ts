@@ -29,7 +29,10 @@ export const GLOSSARY = {
   restBetweenSets: { term: "Rest between sets", text: `The rest after each set of the group. Default ${SETS_DEFAULTS.straightRestSeconds}s for straight sets, ${SETS_DEFAULTS.pyramidRestSeconds}s between pyramid steps.` },
   restBetweenDrops: { term: "Rest between drops", text: `Rest between the steps of a drop set. Default ${SETS_DEFAULTS.dropRestSeconds}s: the whole chain is one go, you tap done at the end.` },
   timed: { term: "Intervals", text: "Work and rest on the clock, going through the exercises in order, for a number of rounds. Tabata and circuits are this." },
-  emom: { term: "EMOM", text: "Every minute on the minute: at the start of each interval do the set, rest for whatever is left. Exercises take turns." },
+  emom: {
+    term: "EMOM",
+    text: "Every minute on the minute: at the start of each interval do the set, rest for whatever is left. Rotate one exercise per interval or do the full list each time. With multiple exercises in one interval, switch sides yourself.",
+  },
   amrap: { term: "AMRAP", text: "As many rounds as possible: go through the list again and again until the time cap, counting rounds." },
   free: { term: "Free", text: "Open practice: a stopwatch, or a target time that beeps when reached. You tap done when finished." },
   restBetweenRounds: { term: "Rest between rounds", text: `The rest after a whole pyramid or drop set before the next round starts. Default ${SETS_DEFAULTS.roundRestSeconds}s.` },

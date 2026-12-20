@@ -5,7 +5,7 @@
  * This file imports no kind and no registry, so kind modules can import its helpers without a cycle. Every current kind is:
  *
  *   timed  -> work countdown, rest countdown, ... (auto-advance)
- *   emom   -> one 60s countdown per minute, showing that minute's item (auto)
+ *   emom   -> one 60s countdown per minute, showing one item or the full list (auto)
  *   amrap  -> one countdown over the whole block, showing all items, with a tap round counter
  *   free   -> one countdown-to-target or stopwatch, ends on tap
  *   sets   -> work (no clock, ends on tap "done") then rest (countdown, auto), per set; drops and rounds see sets.ts
