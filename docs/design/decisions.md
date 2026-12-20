@@ -27,7 +27,7 @@ Decisions below were agreed with the owner on 2026-11-26.
 Block kinds (backend):
 - `free`: target duration or open stopwatch, tap done ("10 min handstand practice").
 - `timed`: work/rest intervals x rounds, cycling items A->B->C. Covers tabata and circuits.
-- `emom`: every minute on the minute for N minutes, items alternate per minute.
+- `emom`: every minute on the minute for N minutes, rotate one item per minute by default or perform all items each minute with `allEachMinute`.
 - `amrap`: as many rounds as possible in N minutes over a list of items. Sounds: 3-2-1 and end (the halfway pacing beep was dropped 2026-12-03). Per-minute ticks may become an optional block field later.
 - `sets`: sets x targets, items cycle A/AB/ABC (supersets), rest timer between sets.
   - `mode`: straight | drop | pyramid (a feature toggle on `sets`). Drop/pyramid are per-set target lists.
