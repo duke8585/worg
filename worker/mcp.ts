@@ -450,7 +450,7 @@ export function createWorgServer(ctx: McpContext): McpServer {
   server.registerResource("kinds", "worg://kinds", { title: "Block kinds", description: "Fields, presets and examples of every block kind", mimeType: "text/markdown" }, async (uri) => ({
     contents: [{ uri: uri.href, mimeType: "text/markdown", text: kindsReference() }],
   }));
-  server.registerResource("muscle-groups", "worg://muscle-groups", { title: "Muscle groups", mimeType: "application/json" }, async (uri) => ({
+  server.registerResource("muscle-groups", "worg://muscle-groups", { title: "Muscle groups", description: "Every muscle group id with its label and what it covers", mimeType: "application/json" }, async (uri) => ({
     contents: [{ uri: uri.href, mimeType: "application/json", text: JSON.stringify(MUSCLE_GROUPS) }],
   }));
   server.registerResource(

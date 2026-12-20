@@ -3,7 +3,8 @@
  * copy of EB (scripts/vendor-eb-seed.mjs); this file is the mapping.
  *
  *   exercises  EB id kept (presets reference it), EB equipment tags (dumbbell, trx, hyper-bench) move to `equipment`,
- *              every other tag stays a tag, missing intensity/sideMode get EB's defaults (work, single).
+ *              every other tag stays a tag, missing intensity/sideMode get EB's defaults (work, single), and the
+ *              exercises in EB_GROUP_OVERRIDES get worg's finer muscle groups instead of EB's.
  *   presets    one `timed` block, one round, items in EB's play order (stable sort warmup -> work -> peak, as EB's
  *              buildWorkout does). EB plays a preset as one work block per exercise (default 60s, the total for both
  *              sides, halfway beep) and then waits; worg's `timed` gives the same work block and a halfway beep for
@@ -20,7 +21,7 @@
  * Workouts are written through workoutStore with via "seed", so revisions record the seed as their source. A program
  * whose id exists is skipped; one whose workouts are missing is reported as failed.
  */
-import { type ExerciseId, ExerciseIdSchema, type ExerciseInput, ExerciseInputSchema, type Library } from "../shared/exercise";
+import { type ExerciseId, ExerciseIdSchema, type ExerciseInput, ExerciseInputSchema, type Library, type MuscleGroup } from "../shared/exercise";
 import type { WorkoutDocInput } from "../shared/workout/doc";
 import type { ProgramDocInput } from "../shared/program/doc";
 import { insertExercisesKeepingIds, loadLibrary } from "./exercises";
@@ -32,6 +33,21 @@ import { workoutStore } from "./workouts";
 /** The EB tags that name kit (EB inventory v13). Everything else in EB's tags is a tag in worg too. */
 export const EB_EQUIPMENT_TAGS: ReadonlySet<string> = new Set(["dumbbell", "trx", "hyper-bench"]);
 
+/** EB knows only the big muscle groups; these EB exercises get worg's finer ones (grip, lower leg, small joints). */
+export const EB_GROUP_OVERRIDES: Readonly<Record<string, readonly MuscleGroup[]>> = {
+  "db-hammer-curl": ["biceps", "forearms"],
+  "dead-hang": ["back", "shoulders", "forearms"],
+  "farmer-carry": ["core", "back", "forearms"],
+  "suitcase-carry": ["core", "back", "forearms"],
+  "short-foot-doming": ["feet"],
+  "banded-big-toe-press": ["feet"],
+  "toe-yoga-splits": ["feet"],
+  "chin-nod": ["neck"],
+  "hip-flexor-stretch": ["quads", "hip_flexors"],
+  "band-face-pull-external-rotation": ["shoulders", "back", "rotator_cuff"],
+  "trx-face-pull": ["shoulders", "back", "rotator_cuff"],
+};
+
 /** EB's default timer (src/lib/storage.ts exerciseSeconds: 60) and the rest worg puts between exercises. */
 export const EB_TIMER = { workSeconds: 60, restSeconds: 15 } as const;
 
@@ -42,7 +58,7 @@ export function ebExercise(e: EbExercise): { id: ExerciseId; input: ExerciseInpu
     id: ExerciseIdSchema.parse(e.id),
     input: ExerciseInputSchema.parse({
       name: e.name,
-      groups: e.groups,
+      groups: EB_GROUP_OVERRIDES[e.id] ?? e.groups,
       tags: e.tags.filter((t) => !EB_EQUIPMENT_TAGS.has(t)),
       equipment: e.tags.filter((t) => EB_EQUIPMENT_TAGS.has(t)),
       intensity: e.intensity ?? "work",

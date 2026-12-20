@@ -7,7 +7,7 @@ import { buildDoc } from "../../shared/workout/ops";
 import { loadLibrary } from "../../worker/exercises";
 import worker from "../../worker/index";
 import { knownWorkoutIds, programStore } from "../../worker/programs";
-import { EB_EQUIPMENT_TAGS, EB_TIMER, ebExercise, ebPresetDoc, ebPrograms, SEED_RHYTHM, seed } from "../../worker/seed";
+import { EB_EQUIPMENT_TAGS, EB_GROUP_OVERRIDES, EB_TIMER, ebExercise, ebPresetDoc, ebPrograms, SEED_RHYTHM, seed } from "../../worker/seed";
 import { EB_EXERCISES, EB_PRESETS } from "../../worker/seedData";
 import { workoutStore } from "../../worker/workouts";
 import { authedRequest, type Local, resetDb, startLocal, TEST_LOGINS, TEST_SECRET } from "./miniflare";
@@ -38,6 +38,13 @@ describe("EB exercise mapping (pure)", () => {
       expect(new Set(input.equipment)).toEqual(new Set(e.tags.filter((t) => EB_EQUIPMENT_TAGS.has(t))));
     }
     expect(new Set(EB_EXERCISES.map((e) => e.id)).size).toBe(EB_EXERCISES.length);
+  });
+
+  it("gives the overridden EB exercises worg's finer muscle groups", () => {
+    for (const id of Object.keys(EB_GROUP_OVERRIDES)) expect(EB_EXERCISES.some((e) => e.id === id)).toBe(true);
+    expect(ebLib.get("db-hammer-curl" as ExerciseId)?.groups).toEqual(["biceps", "forearms"]);
+    expect(ebLib.get("toe-yoga-splits" as ExerciseId)?.groups).toEqual(["feet"]);
+    expect(ebLib.get("db-floor-press" as ExerciseId)?.groups).toEqual(EB_EXERCISES.find((e) => e.id === "db-floor-press")?.groups);
   });
 
   it("db-floor-press carries dumbbell equipment", () => {

@@ -4,25 +4,39 @@
  */
 import { z } from "zod";
 
-/** From EB src/types.ts MUSCLE_GROUP_OPTIONS. Labels live next to ids so the UI and MCP docs derive from one list. */
+/**
+ * Started from EB src/types.ts MUSCLE_GROUP_OPTIONS, extended with small groups (grip, lower leg, small joints).
+ * Labels and hints live next to ids so the UI, the MCP schemas and worg://muscle-groups derive from one list.
+ * `hint` says what a group covers where neighbours overlap; it is what an MCP client reads to pick groups.
+ */
 export const MUSCLE_GROUPS = [
-  { id: "spine_flexion_extension", label: "Spine flex/extend" },
-  { id: "glutes", label: "Glutes" },
-  { id: "abductors", label: "Abductors" },
-  { id: "adductors", label: "Adductors" },
-  { id: "quads", label: "Quads" },
-  { id: "hamstrings", label: "Hamstrings" },
-  { id: "calves", label: "Calves" },
-  { id: "core", label: "Core" },
-  { id: "shoulders", label: "Shoulders" },
-  { id: "chest", label: "Chest" },
-  { id: "back", label: "Back" },
-  { id: "biceps", label: "Biceps" },
-  { id: "triceps", label: "Triceps" },
-  { id: "cardio_hiit", label: "Cardio/HIIT" },
+  { id: "spine_flexion_extension", label: "Spine flex/extend", hint: "spinal flexion, extension and rotation mobility (cat-cow, Jefferson curl, bridges)" },
+  { id: "neck", label: "Neck", hint: "neck flexors, extensors and side flexors (chin nods, neck curls, harness work)" },
+  { id: "glutes", label: "Glutes", hint: "hip extension and glute medius" },
+  { id: "hip_flexors", label: "Hip flexors", hint: "iliopsoas and rectus femoris as hip flexors (L-sits, compression, hip flexor stretches)" },
+  { id: "abductors", label: "Abductors", hint: "outer hip, moving the leg away from the midline" },
+  { id: "adductors", label: "Adductors", hint: "inner thigh, moving the leg toward the midline" },
+  { id: "quads", label: "Quads", hint: "knee extension" },
+  { id: "hamstrings", label: "Hamstrings", hint: "knee flexion and hip hinge" },
+  { id: "calves", label: "Calves", hint: "ankle plantar flexion (calf raises, pogo hops)" },
+  { id: "tibialis", label: "Tibialis", hint: "tibialis anterior, ankle dorsiflexion (tib raises, toe walks)" },
+  { id: "feet", label: "Feet/toes", hint: "foot intrinsics, arch and toes (short foot, toe yoga, toe curls, toe sits)" },
+  { id: "core", label: "Core", hint: "abs, obliques and trunk stability" },
+  { id: "shoulders", label: "Shoulders", hint: "deltoids, pressing and raising" },
+  { id: "rotator_cuff", label: "Rotator cuff", hint: "shoulder external and internal rotators (face pulls with rotation, band external rotation)" },
+  { id: "chest", label: "Chest", hint: "pecs, horizontal pressing" },
+  { id: "back", label: "Back", hint: "lats, traps, rhomboids and spinal erectors" },
+  { id: "biceps", label: "Biceps", hint: "elbow flexion with the palm up" },
+  { id: "triceps", label: "Triceps", hint: "elbow extension" },
+  { id: "forearms", label: "Forearms/grip", hint: "wrist flexors and extensors and grip (wrist curls, hammer curls, carries, hangs)" },
+  { id: "fingers", label: "Fingers", hint: "finger strength and mobility (hangboard, finger push-ups, finger extensions)" },
+  { id: "cardio_hiit", label: "Cardio/HIIT", hint: "conditioning, heart rate" },
 ] as const;
 export const MuscleGroupSchema = z.enum(MUSCLE_GROUPS.map((g) => g.id) as [MuscleGroup, ...MuscleGroup[]]);
 export type MuscleGroup = (typeof MUSCLE_GROUPS)[number]["id"];
+
+/** The groups field's schema description: MCP clients pick groups from it when they write an exercise. */
+const GROUPS_GUIDE = `Every muscle group the exercise meaningfully trains, small groups included next to the main mover (DB hammer curl: biceps, forearms; farmer carry: core, back, forearms). Ids: ${MUSCLE_GROUPS.map((g) => `${g.id}: ${g.hint}`).join("; ")}.`;
 
 /**
  * First-class equipment (EB encoded it as tags). Free text, normalized to a slug on input, so new kit needs no
@@ -59,7 +73,7 @@ export const SideModeSchema = z.enum(["leftRight", "single"]);
 /** What a writer (editor, MCP put_exercise, seed) supplies. */
 export const ExerciseInputSchema = z.object({
   name: z.string().trim().min(1).max(120),
-  groups: z.array(MuscleGroupSchema).min(1),
+  groups: z.array(MuscleGroupSchema).min(1).describe(GROUPS_GUIDE),
   tags: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
   equipment: z.array(EquipmentSchema).default([]),
   intensity: IntensitySchema.default("work"),
