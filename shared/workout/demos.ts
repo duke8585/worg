@@ -43,6 +43,11 @@ export const DEMOS: readonly Demo[] = [
   { id: "free", glossary: "free", block: { kind: "free", targetMinutes: 0.5, items: [A] } },
   { id: "timed", glossary: "timed", block: { kind: "timed", workSeconds: 10, restSeconds: 5, rounds: 2, items: [A, B] } },
   { id: "emom", glossary: "emom", block: { kind: "emom", minutes: 4, intervalSeconds: 15, items: [{ exercise: A, target: { reps: 3 } }, { exercise: B, target: { reps: 3 } }] } },
+  {
+    id: "emom-all",
+    glossary: "emomAll",
+    block: { kind: "emom", allEachMinute: true, minutes: 4, intervalSeconds: 15, items: [{ exercise: A, target: { reps: 3 } }, { exercise: B, target: { reps: 3 } }] },
+  },
   { id: "amrap", glossary: "amrap", block: { kind: "amrap", minutes: 1, items: [{ exercise: A, target: { reps: 5 } }, { exercise: B, target: { reps: 5 } }] } },
   { id: "straight", glossary: "straight", block: { kind: "sets", restSeconds: 5, items: [{ exercise: A, sets: 3, targets: [tenReps] }] } },
   { id: "superset", glossary: "superset", block: { kind: "sets", restSeconds: 5, items: [{ exercise: A, sets: 2, targets: [tenReps] }, { exercise: B, sets: 2, targets: [tenReps] }] } },

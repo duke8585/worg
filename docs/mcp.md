@@ -24,6 +24,26 @@ edit_program      {id: "upper", expected_version: 4, ops: [{op: "addSlots", slot
 The tool descriptions carry the block-kind reference.
 It is generated from the kind registry, so a new block kind shows up for Claude without anyone editing a prompt.
 
+### EMOM examples
+
+By default, the runner rotates through one item per interval. To do both movements every minute, pass this block to `create_workout` inside `blocks`.
+
+```json
+{
+  "kind": "emom",
+  "minutes": 8,
+  "allEachMinute": true,
+  "items": [
+    { "exercise": "pull-up", "target": { "reps": 5 } },
+    { "exercise": "push-up", "target": { "reps": 10 } }
+  ]
+}
+```
+
+Both exercises share the minute. Switch sides manually when several items share an interval.
+For a changing rep target, omit `allEachMinute` and repeat the exercise once per interval with the desired targets.
+EMOM accepts up to 30 items and 60 intervals. The list repeats if the clock runs longer than the list.
+
 ## Connect Claude
 
 | Client | How |

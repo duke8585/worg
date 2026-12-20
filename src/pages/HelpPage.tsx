@@ -118,16 +118,16 @@ type Tone = "work" | "rest" | "tap";
 const toneOf = (s: Segment): Tone => (s.role === "rest" ? "rest" : s.clock.type === "countdown" ? "work" : "tap");
 /** Tap-ended segments have no length of their own; they are drawn as if 8s long. */
 const lengthOf = (s: Segment): number => (s.clock.type === "countdown" ? s.clock.seconds : s.clock.type === "stopwatch" && s.clock.targetSeconds !== undefined ? s.clock.targetSeconds : 8);
-const letterOf = (s: Segment): string => (s.lines.length === 1 ? (DEMO_LIBRARY.get(s.lines[0]!.exercise)?.name.slice(-1) ?? "") : "");
+const lettersOf = (s: Segment): string => s.lines.map((line) => DEMO_LIBRARY.get(line.exercise)?.name.slice(-1)).join(" + ");
 
 function Strip({ segments }: { segments: Segment[] }) {
-  const label = segments.map((s) => `${s.role === "rest" ? "rest" : s.heading} ${s.clock.type === "countdown" ? `${s.clock.seconds}s` : "until done"}`).join(", ");
+  const label = segments.map((s) => `${s.role === "rest" ? "rest" : `${s.heading} ${lettersOf(s)}`} ${s.clock.type === "countdown" ? `${s.clock.seconds}s` : "until done"}`).join(", ");
   return (
     <div className="strip" role="img" aria-label={label}>
       {segments.map((s, k) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: segments are positional
         <span key={k} className={`seg ${toneOf(s)}`} style={{ flexGrow: lengthOf(s) }}>
-          {s.role === "work" ? letterOf(s) : ""}
+          {s.role === "work" ? lettersOf(s) : ""}
         </span>
       ))}
     </div>

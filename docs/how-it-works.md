@@ -44,6 +44,13 @@ Each kind lives in its own file under `shared/kinds/`, and `registry.ts` is the 
 | `amrap` | one countdown, tap a round counter | 12 min of burpees + squats |
 | `sets` | sets x targets, rest timer between sets | 4 x 8 @ 16kg, supersets, pyramid, drop |
 
+In an EMOM, **Rotate one** alternates between exercises. **All each interval** puts the whole list on one clock.
+For example, do 5 swings, 5 high pulls and 5 thrusters each minute, then rest until the next minute.
+Try both modes in Help under EMOM.
+
+For a 30-minute swing ladder, choose **Rotate one**, set 30 minutes and add 30 swing entries with the target for each minute.
+EMOM blocks allow 30 entries. Other blocks allow 20.
+
 `sets` has a ladder model: rounds > sets > reps.
 Pyramid and drop chains are computed from a top value and a step, and weights are never computed:
 

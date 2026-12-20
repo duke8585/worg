@@ -119,7 +119,7 @@ U0 (tooling) and U1 (`shared/`), 2026-11-26. Every place the code departs from o
 8. `setItemPrescription` (and so the `setPrescription` op) merges over the item's current prescription before the strict parse, so `{ exercise, sets: 5 }` in authoring form and `{ targets }` alone in an op both work.
 9. `buildDoc` parses its input with `WorkoutDocInputSchema` first; invalid meta returns `opIndex: -1`. Otherwise block i is op i.
 10. `sets` timed targets are not doubled for leftRight. The sketch's compile TODO said `seconds * 2`, which contradicts the owner decision that durations are always the total. A drop chain is always a no-clock, tap-ended segment with the chain in `Line.drops`.
-11. `emom` switch cue: for a leftRight item with a seconds target it sits at half the target, not half the interval; a reps target gets none. The side switch belongs to the work, not to the minute.
+11. `emom` switch cue: for a leftRight item with a seconds target it sits at half the target, not half the interval; a reps target gets none. A shared interval with several exercises has no automatic side switch because the runner cannot predict when each exercise starts.
 12. Rest segments carry no lines; the runner previews the next segment through `view().next`.
 13. `Cue.at` is seconds since the segment's clock started, and `firedUpTo` holds the seconds already checked. A tick that crosses segments returns only the cues of the last segment that had any due, at most one per sound.
 14. Player: every event first catches the clock up to its `now`. `back` restarts the previous segment. Paused and waiting-for-tap are told apart without a new state field (waiting means a tap-start segment whose clock never ran).

@@ -17,7 +17,7 @@ shared/                         domain logic, imported by Worker and SPA; no I/O
     registry.ts *               THE kind list; BlockSchema union; dispatch fns; PALETTE; kindsReference()
     free.ts *                   stopwatch / target duration, tap done
     timed.ts *                  work/rest x rounds, items cycle; tabata/circuit presets
-    emom.ts *                   minute m -> item m mod n
+    emom.ts *                   minute m -> item m mod n or all items
     amrap.ts *                  one countdown, all items, tap round counter
     sets.ts *                   sets x targets, superset group, mode straight|pyramid|drop, ladder + rounds, mode reshaping
   workout/

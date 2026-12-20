@@ -13,7 +13,7 @@ export const emom = defineKind({
   label: "EMOM",
   docs: [
     "`emom`: every minute on the minute. By default, minute 1 does item 1, minute 2 item 2, ... cycling.",
-    "Fields: `minutes` (total intervals), `intervalSeconds` (default 60).",
+    "Fields: `minutes` (1–60 intervals), `intervalSeconds` (default 60). Up to 30 items. For a rep ladder, rotate one entry per interval with its own target.",
     "Set `allEachMinute` to true to do every item in order within each interval, resting for the remaining time. Multi-item intervals have no automatic side-switch cue.",
     "Item: `target` ({reps} or {seconds}, optional kg).",
     'Example: {"kind":"emom","minutes":8,"intervalSeconds":60,"items":[{"exercise":"pull-up","target":{"reps":5}},{"exercise":"push-up","target":{"reps":12}}]}',

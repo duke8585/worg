@@ -33,6 +33,10 @@ export const GLOSSARY = {
     term: "EMOM",
     text: "Every minute on the minute: at the start of each interval do the set, rest for whatever is left. Rotate one exercise per interval or do the full list each time. With multiple exercises in one interval, switch sides yourself.",
   },
+  emomAll: {
+    term: "All each interval",
+    text: "Do A and then B on the same clock, rest for the time left, and repeat both when the next interval starts. Switch sides yourself when doing several exercises in one interval.",
+  },
   amrap: { term: "AMRAP", text: "As many rounds as possible: go through the list again and again until the time cap, counting rounds." },
   free: { term: "Free", text: "Open practice: a stopwatch, or a target time that beeps when reached. You tap done when finished." },
   restBetweenRounds: { term: "Rest between rounds", text: `The rest after a whole pyramid or drop set before the next round starts. Default ${SETS_DEFAULTS.roundRestSeconds}s.` },

@@ -11,6 +11,14 @@ describe("demos", () => {
   it("every registered kind has a demo", () => {
     for (const kind of BLOCK_KINDS) expect(built.some((d) => d.block.kind === kind), kind).toBe(true);
   });
+  it("shows rotating and shared EMOM intervals on identical clocks", () => {
+    const intervals = (id: string) => compileTimeline(demoDoc(demoById(id)!), DEMO_LIBRARY, 0).segments;
+    const rotating = intervals("emom");
+    const together = intervals("emom-all");
+    expect(together.map((s) => s.clock)).toEqual(rotating.map((s) => s.clock));
+    expect(rotating.map((s) => s.lines.map((l) => l.exercise))).toEqual([["exercise-a"], ["exercise-b"], ["exercise-a"], ["exercise-b"]]);
+    expect(together.map((s) => s.lines.map((l) => l.exercise))).toEqual(Array(4).fill(["exercise-a", "exercise-b"]));
+  });
   it("every sets mode and group variant has a demo", () => {
     for (const facet of [...SetsModeSchema.options, "superset", "giant set"]) {
       expect(built.some((d) => d.block.kind === "sets" && blockFacets(d.block).includes(facet)), facet).toBe(true);
