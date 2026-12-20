@@ -9,6 +9,7 @@
  * Internal to shared/kinds. Outside code reaches kinds only through registry.ts (biome
  * noRestrictedImports, see module-map.md), so nobody writes `switch (block.kind)` elsewhere.
  */
+import { itemLimit } from "../itemLimits";
 import { z } from "zod";
 import { type ExerciseId, ExerciseIdSchema, type Library } from "../exercise";
 import type { Segment } from "../runner/timeline";
@@ -122,7 +123,7 @@ export function defineKind<K extends string, F extends z.ZodRawShape, P extends 
 ): KindModule<K, F, P> {
   const item = z.object({ ...itemBase, ...spec.prescription }).strict();
   const schema = z
-    .object({ ...envelope, kind: z.literal(spec.kind), items: z.array(item).max(20), ...spec.fields })
+    .object({ ...envelope, kind: z.literal(spec.kind), items: z.array(item).max(itemLimit(spec.kind)), ...spec.fields })
     .strict()
     .superRefine((b, ctx) => {
       for (const message of spec.refine?.(b as unknown as BlockOf<K, F, P>) ?? []) ctx.addIssue({ code: "custom", message });

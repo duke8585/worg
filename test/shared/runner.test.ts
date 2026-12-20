@@ -55,6 +55,39 @@ describe("compile per kind", () => {
   it("timed: rest 0 means no rest segments", () => {
     expect(segs(one({ kind: "timed", workSeconds: 30, restSeconds: 0, rounds: 2, items: ["push-up"] }))).toHaveLength(2);
   });
+  it("runs a 30-minute ladder without another ready countdown and retains the other block limits", () => {
+    const items = Array.from({ length: 30 }, (_, i) => ({ exercise: "pull-up", target: { reps: i + 1 } }));
+    const doc = one({ kind: "emom", minutes: 30, items });
+    expect(compileTimeline(doc, LIB, 15).segments).toHaveLength(31);
+    expect(segs(doc)[29]?.lines[0]?.target).toEqual({ reps: 30 });
+    expect(() => one({ kind: "emom", items: [...items, items[0]] })).toThrow();
+    expect(() => one({ kind: "timed", items: Array(21).fill("pull-up") })).toThrow();
+  });
+
+  it("emom: all exercises share each clock, with no automatic side switch during a self-paced complex", () => {
+    const block = {
+      kind: "emom",
+      minutes: 2,
+      intervalSeconds: 90,
+      allEachMinute: true,
+      items: [
+        { exercise: "side-plank", target: { seconds: 40 } },
+        { exercise: "pull-up", target: { reps: 5 } },
+      ],
+    };
+    const doc = one(block);
+    const intervals = segs(doc);
+    expect(intervals).toHaveLength(2);
+    for (const interval of intervals) {
+      expect(interval.lines).toMatchObject(block.items);
+      expect(interval.clock).toEqual({ type: "countdown", seconds: 90 });
+      expect(interval.cues).toEqual(countdownCues(90, false));
+    }
+    expect(summarizeBlock(doc.blocks[0]!, LIB)[0]).toContain("all exercises each interval");
+    const rotating = one(block, { op: "updateBlock", blockId: "b1", patch: { allEachMinute: false } });
+    expect(segs(rotating).map((s) => s.lines.map((l) => l.exercise))).toEqual([["side-plank"], ["pull-up"]]);
+    expect(() => one({ ...block, allEachMinute: "yes" })).toThrow();
+  });
   it("emom: one countdown per interval cycling items; a timed leftRight target switches at its half", () => {
     const doc = one({ kind: "emom", minutes: 4, items: ["pull-up", { exercise: "side-plank", target: { seconds: 40 } }] });
     const s = segs(doc);

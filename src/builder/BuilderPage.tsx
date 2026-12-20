@@ -2,6 +2,7 @@
  * The visual builder for one workout's draft. Every interaction is an EditOp from shared/workout/ops.ts, applied
  * locally at once and sent by useWorkoutDraft; publish problems and the duration are derived live from the same doc.
  */
+import { itemLimit } from "../../shared/itemLimits";
 import { useCallback, useMemo, useState } from "react";
 import type { ExerciseId } from "../../shared/exercise";
 import type { BlockId, ItemId } from "../../shared/kinds/kind";
@@ -46,7 +47,7 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
       const from = doc.blocks.find((b) => b.items.some((i) => i.id === itemId));
       if (from?.id === toBlockId && from.items.findIndex((i) => i.id === itemId) === at) return;
       const to = doc.blocks.find((b) => b.id === toBlockId);
-      if (to && to.id !== from?.id && to.items.length >= 20) return;
+      if (to && to.id !== from?.id && to.items.length >= itemLimit(to.kind)) return;
       dispatch([{ op: "moveItem", itemId: itemId as ItemId, toBlockId: toBlockId as BlockId, at }]);
     },
     [doc, dispatch],
@@ -315,7 +316,7 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
           inWorkout={inWorkout}
           mode={
             sheet.type === "add"
-              ? { type: "add", blockTitle: blockName(picking!), room: 20 - picking!.items.length }
+              ? { type: "add", blockTitle: blockName(picking!), room: itemLimit(picking!.kind) - picking!.items.length }
               : { type: "swap", current: d.blocks.flatMap((b) => b.items).find((i) => i.id === sheet.itemId)?.exercise ?? ("" as ExerciseId) }
           }
           onClose={() => setSheet(null)}
@@ -332,7 +333,7 @@ export function BuilderPage({ id, data }: { id: string; data: Snapshot }) {
           lib={lib}
           doc={d}
           blockId={filling.id}
-          room={20 - filling.items.length}
+          room={itemLimit(filling.kind) - filling.items.length}
           initial={sheet.mode}
           onClose={() => setSheet(null)}
           onFill={(op) => {

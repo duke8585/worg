@@ -10,6 +10,7 @@
  * `schemaVersion` lives INSIDE the JSON, so every persisted copy (D1 draft, revision rows, IndexedDB
  * cache) is self-describing and goes through the same readDoc(). There is no separate column to keep in sync.
  */
+import { MAX_BLOCK_ITEMS } from "../itemLimits";
 import { NOTES_MARKDOWN } from "../markdown";
 import { z } from "zod";
 import { type ExerciseId, ExerciseIdSchema, type Library } from "../exercise";
@@ -68,7 +69,7 @@ export const BlockInputSchema = z.looseObject({
   preset: z.string().optional(),
   title: z.string().optional(),
   note: z.string().optional(),
-  items: z.array(ItemInputSchema).max(20).optional(),
+  items: z.array(ItemInputSchema).max(MAX_BLOCK_ITEMS).optional(),
 });
 export type BlockInput = z.infer<typeof BlockInputSchema>;
 

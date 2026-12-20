@@ -4,6 +4,7 @@
  * result goes through the same applyOps path as any edit (and ops stay deterministic: randomness
  * is spent here, before an op exists).
  */
+import { MAX_BLOCK_ITEMS } from "./itemLimits";
 import { z } from "zod";
 import { EquipmentSchema, type Exercise, type ExerciseId, type Library, libraryOf, MUSCLE_GROUPS, type MuscleGroup, MuscleGroupSchema } from "./exercise";
 import type { BlockId } from "./kinds/kind";
@@ -22,9 +23,9 @@ export const ExerciseFilterSchema = z.object({
 export type ExerciseFilter = z.infer<typeof ExerciseFilterSchema>;
 
 export const FillRequestSchema = z.discriminatedUnion("mode", [
-  z.object({ mode: z.literal("random"), filter: ExerciseFilterSchema, count: z.number().int().min(1).max(20) }),
+  z.object({ mode: z.literal("random"), filter: ExerciseFilterSchema, count: z.number().int().min(1).max(MAX_BLOCK_ITEMS) }),
   /** MCP form of the search picker: take the top `count` matches. The builder lets the user tick instead. */
-  z.object({ mode: z.literal("search"), query: z.string().min(1).max(200), filter: ExerciseFilterSchema, count: z.number().int().min(1).max(20) }),
+  z.object({ mode: z.literal("search"), query: z.string().min(1).max(200), filter: ExerciseFilterSchema, count: z.number().int().min(1).max(MAX_BLOCK_ITEMS) }),
 ]);
 export type FillRequest = z.infer<typeof FillRequestSchema>;
 

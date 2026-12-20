@@ -12,6 +12,7 @@
  * - Kind-agnostic: structure is handled here; anything kind-specific is delegated to registry
  *   (createBlock, patchBlock, setItemPrescription, newItemIn). There is no `switch (kind)` here.
  */
+import { MAX_BLOCK_ITEMS } from "../itemLimits";
 import { NOTES_MARKDOWN } from "../markdown";
 import { z } from "zod";
 import { ExerciseIdSchema, type Library } from "../exercise";
@@ -32,7 +33,7 @@ export const EditOpSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("updateBlock"), blockId: BlockIdSchema, patch: z.record(z.string(), z.unknown()) }),
   /** Same exercises, new kind (or preset). Prescriptions reset to the new kind's defaults; title/note kept. */
   z.object({ op: z.literal("changeKind"), blockId: BlockIdSchema, kind: BlockKindSchema.optional(), preset: z.string().optional() }),
-  z.object({ op: z.literal("addItems"), blockId: BlockIdSchema, exercises: z.array(ExerciseIdSchema).min(1).max(20), at: At }),
+  z.object({ op: z.literal("addItems"), blockId: BlockIdSchema, exercises: z.array(ExerciseIdSchema).min(1).max(MAX_BLOCK_ITEMS), at: At }),
   /** Item ids are unique across the doc, so items are addressed without their block. */
   z.object({ op: z.literal("removeItem"), itemId: ItemIdSchema }),
   /** Within or across blocks. The item keeps its prescription if the target block accepts it, else it gets the target's default (another kind, or a sets mode with a different target rule). */

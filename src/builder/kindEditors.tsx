@@ -171,8 +171,37 @@ export const KIND_EDITORS: { [K in BlockKind]: KindEditor<K> } = {
   emom: {
     Fields: (props) => (
       <Row>
+        <div className="mode-row">
+          <div className="segmented" role="radiogroup" aria-label="Exercises per interval">
+            {[false, true].map((allEachMinute) => {
+              const selected = Boolean(props.block.allEachMinute) === allEachMinute;
+              return (
+                // biome-ignore lint/a11y/useSemanticElements: segmented buttons, styled as one control
+                <button
+                  key={String(allEachMinute)}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  className={selected ? "on" : undefined}
+                  onClick={() => !selected && update(props, { allEachMinute })}
+                >
+                  {allEachMinute ? "All each interval" : "Rotate one"}
+                </button>
+              );
+            })}
+          </div>
+          <Info term="emom" />
+        </div>
         <NumberField label="Minutes" value={props.block.minutes} min={1} max={60} stepper onCommit={(n) => n !== undefined && update(props, { minutes: n })} />
-        <NumberField label="Every" unit="s" value={props.block.intervalSeconds} min={15} max={600} stepper onCommit={(n) => n !== undefined && update(props, { intervalSeconds: n })} />
+        <NumberField
+          label="Every"
+          unit="s"
+          value={props.block.intervalSeconds}
+          min={15}
+          max={600}
+          stepper
+          onCommit={(n) => n !== undefined && update(props, { intervalSeconds: n })}
+        />
       </Row>
     ),
     ItemPrescription: ItemTarget,

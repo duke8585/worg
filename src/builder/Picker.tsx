@@ -87,7 +87,7 @@ export function Picker({
           <FilterChips lib={lib} groups={groups} equipment={equipment} onGroups={setGroups} onEquipment={setEquipment} />
           <p className="small muted picker-count">
             {hits.length} match{hits.length === 1 ? "" : "es"}
-            {add && mode.room < 20 && ` · room for ${mode.room - picked.length} more in this block`}
+            {add && ` · room for ${mode.room - picked.length} more in this block`}
           </p>
         </>
       }
