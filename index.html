@@ -10,6 +10,16 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-title" content="worg" />
     <title>worg</title>
+    <!-- iOS 26 tints the status bar from the first painted background, so apply the saved scheme before paint (keys from src/lib/theme.ts). -->
+    <script>
+      try {
+        const r = document.documentElement;
+        const m = localStorage.getItem("worg-theme");
+        const s = localStorage.getItem("worg-scheme");
+        r.dataset.theme = m === "light" || m === "dark" ? m : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        if (s) r.dataset.scheme = s;
+      } catch {}
+    </script>
   </head>
   <body>
     <div id="root"></div>
