@@ -6,11 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": [
-      "**",
-      "!!**/dist",
-      "!**/package-lock.json"
-    ]
+    "includes": ["**", "!!**/dist", "!!**/.claude", "!**/package-lock.json"]
   },
   "formatter": {
     "enabled": true,
@@ -43,13 +39,7 @@
   },
   "overrides": [
     {
-      "includes": [
-        "**",
-        "!shared/kinds/**",
-        "!worker/**",
-        "!src/**",
-        "!test/**"
-      ],
+      "includes": ["**", "!shared/kinds/**", "!worker/**", "!src/**", "!test/**"],
       "linter": {
         "rules": {
           "style": {
@@ -58,13 +48,7 @@
               "options": {
                 "patterns": [
                   {
-                    "group": [
-                      "**/kinds/free",
-                      "**/kinds/timed",
-                      "**/kinds/emom",
-                      "**/kinds/amrap",
-                      "**/kinds/sets"
-                    ],
+                    "group": ["**/kinds/free", "**/kinds/timed", "**/kinds/emom", "**/kinds/amrap", "**/kinds/sets"],
                     "message": "Kind modules are internal to shared/kinds. Use the registry (shared/kinds/registry.ts)."
                   }
                 ]
@@ -75,10 +59,7 @@
       }
     },
     {
-      "includes": [
-        "worker/**",
-        "src/**"
-      ],
+      "includes": ["worker/**", "src/**"],
       "linter": {
         "rules": {
           "style": {
@@ -87,26 +68,16 @@
               "options": {
                 "patterns": [
                   {
-                    "group": [
-                      "**/kinds/free",
-                      "**/kinds/timed",
-                      "**/kinds/emom",
-                      "**/kinds/amrap",
-                      "**/kinds/sets"
-                    ],
+                    "group": ["**/kinds/free", "**/kinds/timed", "**/kinds/emom", "**/kinds/amrap", "**/kinds/sets"],
                     "message": "Kind modules are internal to shared/kinds. Use the registry (shared/kinds/registry.ts)."
                   },
                   {
-                    "group": [
-                      "**/workout/doc"
-                    ],
+                    "group": ["**/workout/doc"],
                     "importNamePattern": "WorkoutDocSchema",
                     "message": "Stored docs are read only through readDoc (shared/workout/upcast.ts), which upcasts before parsing."
                   },
                   {
-                    "group": [
-                      "**/program/doc"
-                    ],
+                    "group": ["**/program/doc"],
                     "importNamePattern": "ProgramDocSchema",
                     "message": "Stored programs are read only through readProgramDoc (shared/program/doc.ts), which upcasts before parsing."
                   }

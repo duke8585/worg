@@ -4,6 +4,7 @@ dist/
 .dev.vars
 .DS_Store
 
-# Account-specific config; wrangler.example.jsonc is the template.
+# Account-specific config and private notes; wrangler.example.jsonc is the template.
 wrangler.jsonc
+CLAUDE.local.md
 TODO.md
