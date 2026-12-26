@@ -19,6 +19,7 @@ export const me = signal<Me | null>(null);
 
 let inFlight: Promise<Me | null> | null = null;
 let loaded = false;
+let retryAfterFailure = false;
 
 export function loginTitle(user: string | undefined, provider: AuthProvider | null): string | undefined {
   if (!user) return undefined;
@@ -38,20 +39,35 @@ export function resolveIdentity(
   return { user, provider, repoUrl: meData?.repoUrl ?? null };
 }
 
-/** Load `/api/me` for top-bar identity (provider tooltip) and optional GitHub source link. */
+/**
+ * Load `/api/me` for top-bar identity (provider tooltip) and optional GitHub source link.
+ * If another caller requests a refresh while a request is in flight and that request fails,
+ * perform one bounded retry after it settles.
+ */
 export function loadMe(): Promise<Me | null> {
-  if (inFlight) return inFlight;
+  if (inFlight) {
+    retryAfterFailure = true;
+    return inFlight;
+  }
+  retryAfterFailure = false;
   inFlight = (async () => {
     try {
-      const { body } = await api<Me>("/me");
-      loaded = true;
-      me.set(body);
-      return body;
-    } catch {
-      loaded = false;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        retryAfterFailure = false;
+        try {
+          const { body } = await api<Me>("/me");
+          loaded = true;
+          me.set(body);
+          return body;
+        } catch {
+          loaded = false;
+          if (!retryAfterFailure || attempt === 1) return null;
+        }
+      }
       return null;
     } finally {
       inFlight = null;
+      retryAfterFailure = false;
     }
   })();
   return inFlight;

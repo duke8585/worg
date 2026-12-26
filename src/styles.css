@@ -2905,7 +2905,8 @@ body:has(.workout-inspector[open]) {
   font-size: 0.8rem;
   line-height: 1.35;
   font-weight: 450;
-  pointer-events: none;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
 }
 .confirm-prompt.end {
   left: auto;

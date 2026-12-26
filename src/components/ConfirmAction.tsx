@@ -121,13 +121,19 @@ export function ConfirmAction({
     const note = noteRef.current;
     if (!note) return;
     if (!armed || !prompt) {
-      note.style.transform = "";
+      note.style.left = "";
+      note.style.right = "";
       return;
     }
     const clamp = () => {
-      note.style.transform = "";
+      note.style.left = "";
+      note.style.right = "";
       const dx = clampPromptShift(note.getBoundingClientRect(), window.innerWidth);
-      note.style.transform = dx ? `translateX(${dx}px)` : "";
+      if (dx) {
+        const baseLeft = note.offsetLeft;
+        note.style.right = "auto";
+        note.style.left = `${baseLeft + dx}px`;
+      }
     };
     clamp();
     window.addEventListener("resize", clamp);
