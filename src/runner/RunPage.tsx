@@ -18,6 +18,7 @@ import type { Line, Timeline, Segment } from "../../shared/runner/timeline";
 import { formatTarget } from "../../shared/target";
 import { readySeconds } from "../lib/runPrefs";
 import { ChainBars } from "../components/ChainBars";
+import { ConfirmAction } from "../components/ConfirmAction";
 import { PlanChanges } from "../components/program";
 import { Cue, ShortsLink } from "../components/ExerciseHint";
 import { api } from "../lib/api";
@@ -68,7 +69,13 @@ function planFor(data: Snapshot, w: PublishedWorkout, tag: ProgramTag): Plan | n
   const slot = program?.doc.slots.find((s) => s.id === tag.slotId);
   if (!program || !slot) return null;
   const { doc, results } = slot.overrides ? applyOverrides(w.doc, slot.overrides, data.library) : { doc: w.doc, results: [] };
-  return { place: `${program.doc.name} · ${placeLabel(program.doc, slot)}`, sectionNote: sectionOf(program.doc, slot)?.note ?? null, note: slot.note ?? null, results, doc };
+  return {
+    place: `${program.doc.name} · ${placeLabel(program.doc, slot)}`,
+    sectionNote: sectionOf(program.doc, slot)?.note ?? null,
+    note: slot.note ?? null,
+    results,
+    doc,
+  };
 }
 
 export function RunPage({ id, data, from }: { id: string; data: Snapshot; from: ProgramTag | null }) {
@@ -123,7 +130,8 @@ export function RunPage({ id, data, from }: { id: string; data: Snapshot; from: 
     ? { href: `/programs/${encodeURIComponent(fromProgram.tag.programId)}`, label: fromProgram.program }
     : { href: `/workouts/${encodeURIComponent(workout.id)}`, label: workout.doc.name };
   // Counted toward a slot without being started from it: the slot's changes are not applied, and the overview says so.
-  const unapplied = !plan && counted && data.programs.find((p) => p.id === counted.tag.programId)?.doc.slots.find((s) => s.id === counted.tag.slotId)?.overrides;
+  const unapplied =
+    !plan && counted && data.programs.find((p) => p.id === counted.tag.programId)?.doc.slots.find((s) => s.id === counted.tag.slotId)?.overrides;
   return (
     <Runner
       source={{
@@ -182,7 +190,16 @@ export function DemoRunPage({ id }: { id: string }) {
   const back = { href: `/help#${demo.id}`, label: "Block types" };
   return (
     <Runner
-      source={{ doc, lib: DEMO_LIBRARY, back, confirmLeave: false, banner: "Demo · not saved", plan: null, planLine: null, finish: () => <DemoFinish name={doc.name} back={back.href} /> }}
+      source={{
+        doc,
+        lib: DEMO_LIBRARY,
+        back,
+        confirmLeave: false,
+        banner: "Demo · not saved",
+        plan: null,
+        planLine: null,
+        finish: () => <DemoFinish name={doc.name} back={back.href} />,
+      }}
     />
   );
 }
@@ -216,9 +233,30 @@ function Runner({ source }: { source: RunSource }) {
   const [player, setPlayer] = useState<PlayerState | null>(null);
   const [ended, setEnded] = useState(false);
   const [menu, setMenu] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuToggleRef = useRef<HTMLButtonElement>(null);
   const [now, setNow] = useState(() => Date.now());
   // The interval and the buttons both step the player; the ref keeps them on the same, latest state.
   const ref = useRef<PlayerState | null>(null);
+
+  useEffect(() => {
+    if (!menu) return;
+    const outside = (e: PointerEvent) => {
+      if (!menuRef.current?.contains(e.target as Node)) setMenu(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.defaultPrevented) {
+        setMenu(false);
+        menuToggleRef.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menu]);
 
   /**
    * `shown` is the segment index the button was rendered for. Catch the clock up first; if that already left the shown
@@ -268,7 +306,10 @@ function Runner({ source }: { source: RunSource }) {
   const inBlock = timeline.segments.slice(block.firstSegment, block.firstSegment + block.segmentCount);
   const here = player.index - block.firstSegment;
   // A rest has the heading "Rest"; the position line names the set it sits in: the next work of the block, else the last.
-  const position = seg.role === "work" ? seg.heading : (inBlock.slice(here + 1).find((s) => s.role === "work") ?? inBlock.slice(0, here).findLast((s) => s.role === "work"))?.heading;
+  const position =
+    seg.role === "work"
+      ? seg.heading
+      : (inBlock.slice(here + 1).find((s) => s.role === "work") ?? inBlock.slice(0, here).findLast((s) => s.role === "work"))?.heading;
   // Pause lives in the big button while a clock runs; when the big button does something else, it gets its own icon.
   const pausable = !paused && !v.waitingForTap && seg.clock.type !== "none" && main.event !== "pause";
 
@@ -276,56 +317,73 @@ function Runner({ source }: { source: RunSource }) {
     <main className={`runner ${seg.role}${paused ? " paused" : ""}`}>
       <CuePulse anchor=".run-clock > span" />
       <div className="run-top">
-        <button
-          type="button"
-          className="ghost icon"
-          aria-label="Close runner"
-          onClick={() => {
-            if (!source.confirmLeave || confirm("Leave the workout? Progress is not kept.")) navigate(source.back.href);
-          }}
-        >
-          ✕
-        </button>
-        <span className="run-workout">{doc.name}</span>
-        <button type="button" className={`ghost icon${menu ? " on" : ""}`} aria-label="More actions" aria-expanded={menu} onClick={() => setMenu(!menu)}>
-          ⋯
-        </button>
-        {menu && (
-          <div className="run-menu">
-            <button
-              type="button"
-              onClick={() => {
-                setMenu(false);
-                send("skipBlock", player.index);
-              }}
-            >
-              Skip block
-            </button>
-            <button
-              type="button"
-              className="danger-ghost"
-              onClick={() => {
-                setMenu(false);
-                if (confirm("End the workout now?")) setEnded(true);
-              }}
-            >
-              End workout
-            </button>
-          </div>
+        {source.confirmLeave ? (
+          <ConfirmAction
+            icon
+            iconGlyph="✕"
+            label="Close runner"
+            confirmLabel="Leave?"
+            prompt="Leave the workout? Progress is not kept."
+            onConfirm={() => navigate(source.back.href)}
+          />
+        ) : (
+          <button type="button" className="ghost icon" aria-label="Close runner" onClick={() => navigate(source.back.href)}>
+            ✕
+          </button>
         )}
+        <span className="run-workout">{doc.name}</span>
+        <div className="run-menu-anchor" ref={menuRef}>
+          <button
+            ref={menuToggleRef}
+            type="button"
+            className={`ghost icon${menu ? " on" : ""}`}
+            aria-label="More actions"
+            aria-expanded={menu}
+            onClick={() => setMenu(!menu)}
+          >
+            ⋯
+          </button>
+          {menu && (
+            <div className="run-menu">
+              <button
+                type="button"
+                onClick={() => {
+                  setMenu(false);
+                  menuToggleRef.current?.focus();
+                  send("skipBlock", player.index);
+                }}
+              >
+                Skip block
+              </button>
+              <ConfirmAction
+                label="End workout"
+                confirmLabel="End now?"
+                prompt="End the workout now? You can still mark it done or skip logging."
+                promptAlign="end"
+                onConfirm={() => {
+                  setMenu(false);
+                  setEnded(true);
+                }}
+              />
+            </div>
+          )}
+        </div>
       </div>
       <ol className="run-blocks" aria-label={`Block ${v.blockIndex + 1} of ${timeline.blocks.length}`}>
         {timeline.blocks.map((b, k) => (
           <li
             key={b.blockId}
             className={k < v.blockIndex ? "done" : k === v.blockIndex ? "now" : undefined}
-            style={k === v.blockIndex ? { "--f": `${(here / b.segmentCount) * 100}%` } as CSSProperties : undefined}
+            style={k === v.blockIndex ? ({ "--f": `${(here / b.segmentCount) * 100}%` } as CSSProperties) : undefined}
           />
         ))}
       </ol>
       <div className="run-pos">
         <span className="run-pos-block">
-          {block.title} <span className="muted">· block {v.blockIndex + 1}/{timeline.blocks.length}</span>
+          {block.title}{" "}
+          <span className="muted">
+            · block {v.blockIndex + 1}/{timeline.blocks.length}
+          </span>
         </span>
         {position && <span className="run-pos-step">{position}</span>}
       </div>
@@ -334,7 +392,13 @@ function Runner({ source }: { source: RunSource }) {
 
       <div className="run-stage">
         <div className="run-above">
-          {paused ? <p className="run-state">Paused</p> : v.waitingForTap ? <p className="run-state rest">{seg.heading} · tap to start</p> : seg.role !== "work" && <p className="run-state rest">{seg.heading}</p>}
+          {paused ? (
+            <p className="run-state">Paused</p>
+          ) : v.waitingForTap ? (
+            <p className="run-state rest">{seg.heading} · tap to start</p>
+          ) : (
+            seg.role !== "work" && <p className="run-state rest">{seg.heading}</p>
+          )}
           {seg.role === "work" && seg.lines.length === 1 && <RunLine line={seg.lines[0]!} lib={lib} seg={seg} seconds={v.seconds} />}
         </div>
         <BigClock seg={seg} seconds={v.seconds} waiting={v.waitingForTap} />
@@ -470,7 +534,13 @@ function RunLine({ line, lib, seg, seconds }: { line: Line; lib: Library; seg: S
         </div>
       )}
       {line.chain && line.chain.at !== undefined && (
-        <ChainBars targets={line.chain.targets} top={line.chain.top} at={line.chain.at} size="mini" label={`Step ${line.chain.at + 1} of ${line.chain.targets.length}`} />
+        <ChainBars
+          targets={line.chain.targets}
+          top={line.chain.top}
+          at={line.chain.at}
+          size="mini"
+          label={`Step ${line.chain.at + 1} of ${line.chain.targets.length}`}
+        />
       )}
     </div>
   );
@@ -533,7 +603,11 @@ function DemoFinish({ name, back }: { name: string; back: string }) {
 }
 
 /** `sent`: the program slot the saved session was sent with (the chip's state at Mark done, not now). */
-type SaveState = { status: "idle" } | { status: "saving" } | { status: "saved"; duplicate: boolean; sent: Counted | null } | { status: "error"; message: string };
+type SaveState =
+  | { status: "idle" }
+  | { status: "saving" }
+  | { status: "saved"; duplicate: boolean; sent: Counted | null }
+  | { status: "error"; message: string };
 
 /**
  * One "mark done" per run: the session id and finish time are minted once, so a retry is the same session (server dedupes).
@@ -598,7 +672,13 @@ function Finish({ workout, early, counted }: { workout: PublishedWorkout; early:
                 <span>
                   Counts toward <strong>{counted.program}</strong> · {counted.slot}
                 </span>
-                <button type="button" className="ghost icon" aria-label={`Don't count toward ${counted.program}`} disabled={save.status === "saving"} onClick={() => setCounts(false)}>
+                <button
+                  type="button"
+                  className="ghost icon"
+                  aria-label={`Don't count toward ${counted.program}`}
+                  disabled={save.status === "saving"}
+                  onClick={() => setCounts(false)}
+                >
                   ×
                 </button>
               </p>

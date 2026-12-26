@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import type { Library } from "../../shared/exercise";
-import { signSession, type User } from "../../worker/session";
+import { type AuthProvider, signSession, type User } from "../../worker/session";
 
 const MIGRATIONS = resolve(import.meta.dirname, "../../migrations");
 
@@ -42,9 +42,15 @@ export async function startLocal(): Promise<Local> {
 /** Empty every table. workouts and workout_revisions reference each other, so the FK check waits for the commit. */
 export async function resetDb(db: D1Database): Promise<void> {
   await db.batch(
-    ["PRAGMA defer_foreign_keys = ON", "DELETE FROM sessions", "DELETE FROM programs", "DELETE FROM workout_exercises", "DELETE FROM workout_revisions", "DELETE FROM workouts", "DELETE FROM exercises"].map(
-      (s) => db.prepare(s),
-    ),
+    [
+      "PRAGMA defer_foreign_keys = ON",
+      "DELETE FROM sessions",
+      "DELETE FROM programs",
+      "DELETE FROM workout_exercises",
+      "DELETE FROM workout_revisions",
+      "DELETE FROM workouts",
+      "DELETE FROM exercises",
+    ].map((s) => db.prepare(s)),
   );
 }
 
@@ -57,7 +63,18 @@ export async function seedLibrary(db: D1Database, lib: Library): Promise<void> {
           `INSERT INTO exercises (id, name, groups_json, tags_json, equipment_json, intensity, side_mode, links_json, created_at, updated_at, archived_at)
            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10)`,
         )
-        .bind(e.id, e.name, JSON.stringify(e.groups), JSON.stringify(e.tags), JSON.stringify(e.equipment), e.intensity, e.sideMode, JSON.stringify(e.links), e.updatedAt, e.archivedAt),
+        .bind(
+          e.id,
+          e.name,
+          JSON.stringify(e.groups),
+          JSON.stringify(e.tags),
+          JSON.stringify(e.equipment),
+          e.intensity,
+          e.sideMode,
+          JSON.stringify(e.links),
+          e.updatedAt,
+          e.archivedAt,
+        ),
     ),
   );
 }
@@ -67,10 +84,10 @@ export const TEST_LOGINS = { alice: { google: "alice@example.com", github: "4242
 export const TEST_ORIGIN = "https://worg.example";
 
 /** `as`: the session user to send (default alice), or null for no session cookie. */
-export type AuthedInit = RequestInit & { as?: User | null };
+export type AuthedInit = RequestInit & { as?: User | null; provider?: AuthProvider };
 
-export async function authedRequest(url: string, { as = "alice", ...init }: AuthedInit = {}): Promise<Request> {
+export async function authedRequest(url: string, { as = "alice", provider, ...init }: AuthedInit = {}): Promise<Request> {
   const req = new Request(url, init);
-  if (as) req.headers.append("cookie", `worg_session=${await signSession(TEST_SECRET, as)}`);
+  if (as) req.headers.append("cookie", `worg_session=${await signSession(TEST_SECRET, as, Date.now(), provider)}`);
   return req;
 }

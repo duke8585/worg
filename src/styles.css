@@ -22,7 +22,9 @@ html {
 body {
   margin: 0;
   min-height: 100dvh;
-  background: radial-gradient(130% 50% at 50% -12%, var(--bg-glow), transparent 70%) no-repeat, var(--bg);
+  background:
+    radial-gradient(130% 50% at 50% -12%, var(--bg-glow), transparent 70%) no-repeat,
+    var(--bg);
   color: var(--fg);
   -webkit-tap-highlight-color: transparent;
 }
@@ -240,6 +242,7 @@ button:disabled {
 .brand {
   display: inline-flex;
   align-items: center;
+  flex: none;
   gap: 0.4rem;
   font-weight: 800;
   letter-spacing: -0.03em;
@@ -287,10 +290,18 @@ button:disabled {
   background: var(--surface);
   box-shadow: var(--shadow-sm);
 }
+.header-end {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 0.25rem;
+  min-width: 0;
+}
 .header-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: none;
   width: 2.75rem;
   height: 2.75rem;
   padding: 0.5rem;
@@ -301,6 +312,7 @@ button:disabled {
   height: 1.25rem;
 }
 .settings {
+  flex: none;
   position: relative;
 }
 .settings-menu {
@@ -310,7 +322,8 @@ button:disabled {
   z-index: 20;
   display: grid;
   gap: 0.4rem;
-  width: 15rem;
+  width: min(15rem, calc(100vw - 1rem));
+  max-width: calc(100vw - 1rem);
   padding: 0.75rem;
   border-radius: var(--radius-sm);
   background: var(--surface);
@@ -369,30 +382,85 @@ button:disabled {
 .who {
   display: inline-flex;
   align-items: center;
+  flex: 0 1 auto;
   gap: 0;
+  min-width: 0;
   color: var(--muted);
 }
+.who-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .who button {
+  flex: none;
   min-height: 2.75rem;
   white-space: nowrap;
 }
-/* phones: the tabs get their own full-width row under brand, help, theme and log out */
-@media (max-width: 30rem) {
+.github-link {
+  color: var(--muted);
+  text-decoration: none;
+}
+.github-link:hover {
+  color: var(--accent-strong);
+}
+/* compact widths (<= 704px): tabs move to a dedicated second row so identity, GitHub and Settings stay >= 44px on row 1 */
+@media (max-width: 44rem) {
   .app-header {
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
     row-gap: 0.4rem;
+    column-gap: 0.25rem;
   }
   .brand {
-    margin-right: auto;
+    margin-right: 0;
+  }
+  .header-end {
+    justify-self: end;
+    justify-content: flex-end;
+    max-width: 100%;
   }
   .tabs {
+    grid-column: 1 / -1;
     order: 1;
-    flex-basis: 100%;
+    width: 100%;
+    min-width: 0;
     margin-right: 0;
   }
   .tabs a {
-    flex: 1;
+    flex: 1 1 auto;
+    min-width: 0;
     text-align: center;
+  }
+}
+@media (max-width: 30rem) {
+  .app-header {
+    padding-inline: max(0.5rem, env(safe-area-inset-left)) max(0.5rem, env(safe-area-inset-right));
+  }
+  .brand {
+    gap: 0.3rem;
+    font-size: 1rem;
+  }
+  .header-end {
+    gap: 0.1rem;
+  }
+  .tabs {
+    gap: 0.1rem;
+    padding: 0.15rem;
+  }
+  .tabs a {
+    padding: 0.35rem 0.25rem;
+    font-size: 0.8125rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+@media (max-width: 24rem) {
+  .header-end {
+    gap: 0;
   }
 }
 
@@ -723,6 +791,15 @@ fieldset.chips {
   color: var(--muted);
   font-size: 1.1rem;
 }
+.run-top > .confirm-wrap button.confirm-chip.danger-ghost {
+  color: var(--muted);
+}
+.run-top > .confirm-wrap button.confirm-chip.remove-icon > span:first-child {
+  font-size: 1.1rem;
+}
+.run-menu-anchor {
+  position: relative;
+}
 .run-workout {
   text-align: center;
   font-size: 0.85rem;
@@ -749,6 +826,14 @@ fieldset.chips {
   justify-content: flex-start;
   border-color: transparent;
   box-shadow: none;
+}
+.run-menu .confirm-wrap {
+  display: grid;
+}
+.run-menu button.confirm-chip {
+  width: 100%;
+  justify-self: stretch;
+  border-radius: var(--radius-sm);
 }
 /* One segment per block; the current one fills by how far into the block you are. */
 .run-blocks {
@@ -1308,7 +1393,9 @@ fieldset.chips {
 .bcard.dragging,
 .irow.dragging {
   z-index: 5;
-  box-shadow: var(--shadow-md), 0 0 0 2px var(--accent);
+  box-shadow:
+    var(--shadow-md),
+    0 0 0 2px var(--accent);
   transition: none;
   opacity: 0.96;
 }
@@ -1839,7 +1926,8 @@ fieldset.chips {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  padding: 0.6rem max(1rem, env(safe-area-inset-right), calc((100vw - 46rem) / 2 + 1rem)) 0.6rem max(1rem, env(safe-area-inset-left), calc((100vw - 46rem) / 2 + 1rem));
+  padding: 0.6rem max(1rem, env(safe-area-inset-right), calc((100vw - 46rem) / 2 + 1rem)) 0.6rem
+    max(1rem, env(safe-area-inset-left), calc((100vw - 46rem) / 2 + 1rem));
   padding-bottom: calc(0.6rem + env(safe-area-inset-bottom));
   background: color-mix(in srgb, var(--surface) 90%, transparent);
   -webkit-backdrop-filter: saturate(1.6) blur(14px);
@@ -2006,7 +2094,8 @@ fieldset.chips {
 }
 .pick.on .tick {
   border-color: var(--accent);
-  background: var(--accent) center / 0.9rem no-repeat
+  background:
+    var(--accent) center / 0.9rem no-repeat
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8.5l3.2 3L13 4.5'/%3E%3C/svg%3E");
 }
 .wide-btn {
@@ -2110,7 +2199,10 @@ fieldset.chips {
   height: 15px;
   border: 1.5px solid currentColor;
   border-radius: 50%;
-  font: italic 700 10px/1 Georgia, "Times New Roman", serif;
+  font:
+    italic 700 10px / 1 Georgia,
+    "Times New Roman",
+    serif;
 }
 .info-btn:hover,
 .info-btn[aria-expanded="true"] {
@@ -2244,7 +2336,11 @@ fieldset.chips {
   color: var(--accent-ink);
 }
 .chain-bar.differs {
-  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 30%, var(--surface)) 0 5px, color-mix(in srgb, var(--accent) 12%, var(--surface)) 5px 10px);
+  background: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--accent) 30%, var(--surface)) 0 5px,
+    color-mix(in srgb, var(--accent) 12%, var(--surface)) 5px 10px
+  );
   outline: 1.5px dashed var(--accent-strong);
   outline-offset: -1.5px;
   color: var(--fg);
@@ -2532,7 +2628,9 @@ fieldset.chips {
   z-index: 5;
   background: var(--surface);
   border-radius: var(--radius);
-  box-shadow: var(--shadow-md), 0 0 0 2px var(--accent);
+  box-shadow:
+    var(--shadow-md),
+    0 0 0 2px var(--accent);
   opacity: 0.96;
 }
 .slots .drop-before::before,
@@ -2629,7 +2727,8 @@ fieldset.chips {
   gap: 0.25rem;
   padding: 0 0.5rem 0.75rem 0.65rem;
 }
-.slot-edit > .confirm-chip {
+.slot-edit > .confirm-chip,
+.slot-edit > .confirm-wrap {
   justify-self: start;
   margin-top: 0.5rem;
 }
@@ -2730,9 +2829,15 @@ fieldset.chips {
 .divider-picker select {
   width: 100%;
 }
-.diff-old { background: rgb(230 60 60 / 16%); }
-.diff-new { background: rgb(30 180 100 / 18%); }
-body:has(.workout-inspector[open]) { overflow: hidden; }
+.diff-old {
+  background: rgb(230 60 60 / 16%);
+}
+.diff-new {
+  background: rgb(30 180 100 / 18%);
+}
+body:has(.workout-inspector[open]) {
+  overflow: hidden;
+}
 .workout-inspector {
   box-sizing: border-box;
   width: 100%;
@@ -2756,16 +2861,57 @@ body:has(.workout-inspector[open]) { overflow: hidden; }
   padding: max(0.6rem, env(safe-area-inset-top)) 0 0.6rem;
   background: var(--surface);
 }
-.workout-inspector header button { flex: none; }
-.workout-inspector summary { cursor: pointer; background: var(--accent-soft); padding: 0.75rem; }
+.workout-inspector header button {
+  flex: none;
+}
+.workout-inspector summary {
+  cursor: pointer;
+  background: var(--accent-soft);
+  padding: 0.75rem;
+}
 .diff-line {
   display: grid;
-  grid-template-columns: 4ch 4ch 2ch minmax(0,1fr);
-  font: 0.8rem/1.6 monospace;
+  grid-template-columns: 4ch 4ch 2ch minmax(0, 1fr);
+  font: 0.8rem / 1.6 monospace;
 }
-.diff-line span { text-align: right; padding-right: 0.5ch; }
-.diff-line code { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.diff-line span {
+  text-align: right;
+  padding-right: 0.5ch;
+}
+.diff-line code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
 
+.confirm-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.confirm-prompt {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  left: 0;
+  z-index: 30;
+  width: max-content;
+  max-width: min(18rem, calc(100vw - 1rem));
+  padding: 0.45rem 0.65rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--err) 40%, var(--line));
+  box-shadow: var(--shadow-md);
+  color: var(--fg);
+  font-size: 0.8rem;
+  line-height: 1.35;
+  font-weight: 450;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+}
+.confirm-prompt.end {
+  left: auto;
+  right: 0;
+}
 button.confirm-chip {
   font-weight: 650;
   display: inline-grid;
@@ -2775,9 +2921,13 @@ button.confirm-chip {
   min-height: 44px;
   padding: 0.25rem 0.65rem;
 }
-button.confirm-chip > span { grid-area: 1 / 1; }
+button.confirm-chip > span {
+  grid-area: 1 / 1;
+}
 /* A labelled chip reads as a pill before it is armed too, so Archive and Discard look like Confirm. */
-button.confirm-chip:not(.remove-icon) { padding-inline: 1.25rem; }
+button.confirm-chip:not(.remove-icon) {
+  padding-inline: 1.25rem;
+}
 button.confirm-chip.danger-ghost:not(.remove-icon) {
   background: color-mix(in srgb, var(--err) 10%, transparent);
   border-color: color-mix(in srgb, var(--err) 35%, transparent);
@@ -2786,5 +2936,11 @@ button.confirm-chip.danger-ghost:not(.remove-icon):hover {
   background: color-mix(in srgb, var(--err) 16%, transparent);
   border-color: var(--err);
 }
-button.confirm-chip.remove-icon > span:first-child { font-size: 1.4rem; line-height: 1; }
-.slot-move > .confirm-chip { margin-left: auto; }
+button.confirm-chip.remove-icon > span:first-child {
+  font-size: 1.4rem;
+  line-height: 1;
+}
+.slot-move > .confirm-chip,
+.slot-move > .confirm-wrap {
+  margin-left: auto;
+}
