@@ -13,16 +13,24 @@ import { SessionInputSchema } from "../shared/session";
 import { WorkoutDocInputSchema } from "../shared/workout/doc";
 import { EditOpSchema } from "../shared/workout/ops";
 import { NewerDocError, StoredDocError } from "../shared/storedDoc";
-import { type AuthEnv, authRoutes, devLoginEnabled, PUBLIC_PATHS, renewedSessionCookie, requestUser, unauthenticated } from "./auth";
+import { type AuthEnv, authRoutes, devLoginEnabled, PUBLIC_PATHS, renewedSessionCookie, requestUser, sessionInfo, unauthenticated } from "./auth";
 import { archiveExercise, createExercise, type ExerciseWrite, getExercise, loadLibrary, replaceExercise, unarchiveExercise } from "./exercises";
-import type { User } from "./session";
+import type { AuthProvider, User } from "./session";
 import { seed } from "./seed";
 import { knownWorkoutIds, type ProgramStore, type ProgramWrite, programStore, slotAvailability } from "./programs";
 import { latestRuns, listSessions, recordSession } from "./sessions";
 import { type WorkoutStore, workoutStore, type WriteResult } from "./workouts";
 
-export type Bindings = { DB: D1Database; ASSETS: Fetcher } & AuthEnv;
-type Env = { Bindings: Bindings; Variables: { user: User; library: () => Promise<Library>; store: WorkoutStore; programs: ProgramStore } };
+export type Bindings = {
+  DB: D1Database;
+  ASSETS: Fetcher;
+  /** Optional link to the source repository, shown as a GitHub icon in the top bar (wrangler.jsonc vars). */
+  REPO_URL?: string;
+} & AuthEnv;
+type Env = {
+  Bindings: Bindings;
+  Variables: { user: User; provider: AuthProvider | null; library: () => Promise<Library>; store: WorkoutStore; programs: ProgramStore };
+};
 
 /** Loads once per request: a write and the view it returns share one read of the library. */
 export function memo<T>(load: () => Promise<T>): () => Promise<T> {
@@ -37,13 +45,22 @@ const app = new Hono<Env>().basePath("/api");
 
 /** The acting user comes from the session cookie, never from the client. */
 app.use("*", async (c, next) => {
-  const user = await requestUser(c.req.raw, c.env);
-  if (!user) return c.json({ error: "auth_required" }, 401, { "cache-control": "no-store" });
+  const info = await sessionInfo(c.req.raw, c.env);
+  if (!info) return c.json({ error: "auth_required" }, 401, { "cache-control": "no-store" });
+  const { user, provider } = info;
   const library = memo(() => loadLibrary(c.env.DB));
   c.set("user", user);
+  c.set("provider", provider);
   c.set("library", library);
   c.set("store", workoutStore(c.env.DB, { user, via: "app" }, library));
-  c.set("programs", programStore(c.env.DB, { user, via: "app" }, memo(() => knownWorkoutIds(c.env.DB))));
+  c.set(
+    "programs",
+    programStore(
+      c.env.DB,
+      { user, via: "app" },
+      memo(() => knownWorkoutIds(c.env.DB)),
+    ),
+  );
   await next();
 });
 
@@ -113,7 +130,17 @@ const Versioned = z.object({ expectedVersion: z.number().int().positive() });
 const list = (s: string | undefined): string[] => (s ? s.split(",").filter(Boolean) : []);
 
 // ---------- identity ----------
-app.get("/me", (c) => c.json({ user: c.get("user") }));
+app.get("/me", (c) =>
+  c.json(
+    {
+      user: c.get("user"),
+      provider: c.get("provider"),
+      repoUrl: c.env.REPO_URL || null,
+    },
+    200,
+    { "cache-control": "no-store" },
+  ),
+);
 
 /**
  * Everything the SPA caches for offline use: the library (archived included, workouts may reference them), every live
@@ -149,7 +176,11 @@ app.get("/snapshot", async (c) => {
 // ---------- exercises ----------
 /** `q` searches name, groups, tags, equipment; `groups`, `equipment`, `tags` are comma lists (any-of); filters AND together. */
 app.get("/exercises", async (c) => {
-  const filter = ExerciseFilterSchema.safeParse({ groups: list(c.req.query("groups")), equipment: list(c.req.query("equipment")), tags: list(c.req.query("tags")) });
+  const filter = ExerciseFilterSchema.safeParse({
+    groups: list(c.req.query("groups")),
+    equipment: list(c.req.query("equipment")),
+    tags: list(c.req.query("tags")),
+  });
   if (!filter.success) return c.json({ error: "validation", issues: filter.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })) }, 400);
   return c.json(findExercises(await c.get("library")(), c.req.query("q") ?? "", filter.data, c.req.query("include_archived") === "true"));
 });
@@ -274,7 +305,8 @@ app.get("/sessions", async (c) => {
   const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 50) || 50, 1), 200);
   const q = (k: string) => c.req.query(k);
   const since = q("since");
-  if (since !== undefined && Number.isNaN(Date.parse(since))) return c.json({ error: "validation", issues: [{ path: "since", message: "a date or datetime" }] }, 400);
+  if (since !== undefined && Number.isNaN(Date.parse(since)))
+    return c.json({ error: "validation", issues: [{ path: "since", message: "a date or datetime" }] }, 400);
   return c.json(await listSessions(c.env.DB, { person: q("person"), workoutId: q("workout_id"), programId: q("program_id"), since, limit }));
 });
 

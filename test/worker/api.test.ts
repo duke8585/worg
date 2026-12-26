@@ -60,19 +60,36 @@ describe("login gate", () => {
     expect(forged.status).toBe(401);
     env.LOGINS = { bob: {} };
     expect((await call("/api/me", { as: "alice" })).status).toBe(401);
-    expect(await body(await call("/api/me", { as: "bob" }))).toEqual({ user: "bob" });
+    expect(await body(await call("/api/me", { as: "bob" }))).toEqual({ user: "bob", provider: null, repoUrl: null });
   });
 
-  it("slides the session: one older than a day is re-issued for 90 days, a fresh one and logout are not", async () => {
+  it("GET /api/me returns user, provider, repoUrl, and no-store cache header", async () => {
+    const plain = await call("/api/me", { as: "alice", provider: "github" });
+    expect(plain.headers.get("cache-control")).toBe("no-store");
+    expect(await body(plain)).toEqual({ user: "alice", provider: "github", repoUrl: null });
+
+    env.REPO_URL = "https://github.com/example/worg";
+    const withRepo = await call("/api/me", { as: "alice", provider: "google" });
+    expect(await body(withRepo)).toEqual({ user: "alice", provider: "google", repoUrl: "https://github.com/example/worg" });
+  });
+
+  it("slides the session: one older than a day is re-issued for 90 days preserving provider, a fresh one and logout are not", async () => {
     const DAY_MS = 24 * 60 * 60 * 1000;
-    const withSession = async (ageMs: number) => ({ as: null, headers: { cookie: `${SESSION_COOKIE}=${await signSession(TEST_SECRET, "alice", Date.now() - ageMs)}` } });
+    const withSession = async (ageMs: number, provider?: "google" | "github" | "dev") => ({
+      as: null,
+      headers: { cookie: `${SESSION_COOKIE}=${await signSession(TEST_SECRET, "alice", Date.now() - ageMs, provider)}` },
+    });
     const renewed = (res: Response) => res.headers.getSetCookie().find((c) => c.startsWith(`${SESSION_COOKIE}=`));
 
-    const old = await call("/api/me", await withSession(2 * DAY_MS));
-    expect(await body(old)).toEqual({ user: "alice" });
+    const old = await call("/api/me", await withSession(2 * DAY_MS, "github"));
+    expect(await body(old)).toEqual({ user: "alice", provider: "github", repoUrl: null });
     expect(renewed(old)).toMatch(/; Path=\/; Max-Age=7776000; HttpOnly; Secure; SameSite=Lax$/);
-    const value = renewed(old)!.split(";")[0]!.slice(SESSION_COOKIE.length + 1);
-    expect((await verifySession(value, TEST_SECRET))?.expiresS).toBeGreaterThan(Date.now() / 1000 + 89.9 * DAY_MS / 1000);
+    const value = renewed(old)!
+      .split(";")[0]!
+      .slice(SESSION_COOKIE.length + 1);
+    const verified = await verifySession(value, TEST_SECRET);
+    expect(verified?.expiresS).toBeGreaterThan(Date.now() / 1000 + (89.9 * DAY_MS) / 1000);
+    expect(verified?.provider).toBe("github");
     expect(renewed(await call("/workouts", await withSession(2 * DAY_MS)))).toBeDefined();
 
     expect(renewed(await call("/api/me", await withSession(DAY_MS / 2)))).toBeUndefined();
@@ -82,12 +99,14 @@ describe("login gate", () => {
 
   describe("Google callback", () => {
     const authEnv = { SESSION_SECRET: TEST_SECRET, GOOGLE_CLIENT_ID: "g-client", GOOGLE_CLIENT_SECRET: "g-secret", LOGINS: TEST_LOGINS };
-    const get = (path: string, headers: Record<string, string> = {}) => authRoutes(new Request(`${TEST_ORIGIN}${path}`, { headers }), authEnv) as Promise<Response>;
+    const get = (path: string, headers: Record<string, string> = {}) =>
+      authRoutes(new Request(`${TEST_ORIGIN}${path}`, { headers }), authEnv) as Promise<Response>;
     const cookieValue = (res: Response, name: string): string | undefined => {
       const set = res.headers.getSetCookie().find((c) => c.startsWith(`${name}=`));
       return set?.split(";")[0]?.slice(name.length + 1);
     };
-    const idToken = (claims: Record<string, unknown>): string => ["{}", JSON.stringify(claims), "sig"].map((p) => b64url(new TextEncoder().encode(p))).join(".");
+    const idToken = (claims: Record<string, unknown>): string =>
+      ["{}", JSON.stringify(claims), "sig"].map((p) => b64url(new TextEncoder().encode(p))).join(".");
 
     async function googleLogin(email: string) {
       vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -95,17 +114,35 @@ describe("login gate", () => {
       const sent = new URL(start.headers.get("location")!).searchParams;
       vi.stubGlobal(
         "fetch",
-        vi.fn(async () => Response.json({ id_token: idToken({ iss: "https://accounts.google.com", aud: "g-client", nonce: sent.get("nonce"), email_verified: true, email }) })),
+        vi.fn(async () =>
+          Response.json({ id_token: idToken({ iss: "https://accounts.google.com", aud: "g-client", nonce: sent.get("nonce"), email_verified: true, email }) }),
+        ),
       );
       const res = await get(`/auth/google/callback?code=c&state=${sent.get("state")}`, { cookie: `${STATE_COOKIE}=${cookieValue(start, STATE_COOKIE)}` });
-      return { res, session: (await verifySession(cookieValue(res, SESSION_COOKIE), TEST_SECRET))?.user ?? null };
+      return { res, session: await verifySession(cookieValue(res, SESSION_COOKIE), TEST_SECRET) };
     }
 
-    it("logs in an allowlisted email as its household member", async () => {
+    it("logs in an allowlisted email as its household member with google provider", async () => {
       const { res, session } = await googleLogin("Alice@Example.com");
       expect(res.status).toBe(302);
       expect(res.headers.get("location")).toBe("/workouts");
-      expect(session).toBe("alice");
+      expect(session?.user).toBe("alice");
+      expect(session?.provider).toBe("google");
+    });
+    it("dev login records dev provider in the session cookie", async () => {
+      const devEnv = { SESSION_SECRET: TEST_SECRET, LOGINS: TEST_LOGINS, DEV_LOGIN: "true" };
+      const res = (await authRoutes(
+        new Request("http://localhost:8789/auth/dev", {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ user: "alice", next: "/programs" }),
+        }),
+        devEnv,
+      )) as Response;
+      expect(res.status).toBe(303);
+      const session = await verifySession(cookieValue(res, SESSION_COOKIE), TEST_SECRET);
+      expect(session?.user).toBe("alice");
+      expect(session?.provider).toBe("dev");
     });
     it("rejects an email that is not in LOGINS", async () => {
       const { res, session } = await googleLogin("stranger@example.com");
@@ -128,7 +165,10 @@ describe("REST", () => {
     const w = await created();
     expect(w).toEqual({ id: "upper-a", version: 1 });
 
-    const edit = await call(`/api/workouts/${w.id}/ops`, json("POST", { expectedVersion: 1, ops: [{ op: "addItems", blockId: "b4", exercises: ["side-plank"] }] }));
+    const edit = await call(
+      `/api/workouts/${w.id}/ops`,
+      json("POST", { expectedVersion: 1, ops: [{ op: "addItems", blockId: "b4", exercises: ["side-plank"] }] }),
+    );
     expect(edit.status).toBe(200);
     expect(await body(edit)).toMatchObject({ workout: { version: 2 }, created: ["i9"] });
 
@@ -136,7 +176,16 @@ describe("REST", () => {
     expect(stale.status).toBe(409);
     expect(await body(stale)).toMatchObject({ error: "conflict", current: { version: 2, draft: { updatedBy: "alice" } } });
 
-    const bad = await call(`/api/workouts/${w.id}/ops`, json("POST", { expectedVersion: 2, ops: [{ op: "setMeta", name: "Ok" }, { op: "removeItem", itemId: "i77" }] }));
+    const bad = await call(
+      `/api/workouts/${w.id}/ops`,
+      json("POST", {
+        expectedVersion: 2,
+        ops: [
+          { op: "setMeta", name: "Ok" },
+          { op: "removeItem", itemId: "i77" },
+        ],
+      }),
+    );
     expect(bad.status).toBe(422);
     expect(await body(bad)).toEqual({ error: "invalid_op", opIndex: 1, message: "no item i77" });
 
@@ -166,7 +215,9 @@ describe("REST", () => {
   it("archive and unarchive, with archived workouts findable on request", async () => {
     const w = await created();
     await call(`/api/workouts/${w.id}/publish`, json("POST", { expectedVersion: 1 }));
-    expect(await body(await call(`/api/workouts/${w.id}/archive`, json("POST", { expectedVersion: 2 })))).toMatchObject({ workout: { version: 3, archivedAt: expect.any(String) } });
+    expect(await body(await call(`/api/workouts/${w.id}/archive`, json("POST", { expectedVersion: 2 })))).toMatchObject({
+      workout: { version: 3, archivedAt: expect.any(String) },
+    });
     expect(await body(await call("/api/workouts"))).toEqual([]);
     expect((await body(await call("/api/workouts?include_archived=true"))).map((x: { id: string }) => x.id)).toEqual(["upper-a"]);
     expect((await call(`/api/workouts/${w.id}/unarchive`, json("POST", { expectedVersion: 2 }))).status).toBe(409);
@@ -214,7 +265,10 @@ describe("REST", () => {
   it("programs: create, edit with removed slots, conflict, tagged session, snapshot next-up inputs", async () => {
     const w = await created();
     const pub = await body(await call(`/api/workouts/${w.id}/publish`, json("POST", { expectedVersion: 1 })));
-    const res = await call("/api/programs", json("POST", { program: { name: "Upper", rhythm: "Mon, Thu", slots: [{ workout: "upper-a", label: "A" }, "upper-a"] } }));
+    const res = await call(
+      "/api/programs",
+      json("POST", { program: { name: "Upper", rhythm: "Mon, Thu", slots: [{ workout: "upper-a", label: "A" }, "upper-a"] } }),
+    );
     expect(res.status).toBe(201);
     expect(await body(res)).toMatchObject({ program: { id: "upper", version: 1, doc: { rhythm: "Mon, Thu", slotSeq: 2 } }, created: ["s1", "s2"] });
     expect((await call("/api/programs", json("POST", { program: { name: "Bad", slots: ["nope"] } }))).status).toBe(422);
@@ -225,13 +279,21 @@ describe("REST", () => {
     expect(stale.status).toBe(409);
     expect(await body(stale)).toMatchObject({ error: "conflict", current: { version: 2 } });
 
-    const s = { id: crypto.randomUUID(), workoutId: w.id, revisionId: pub.workout.published.revisionId, finishedAt: "2026-12-12T18:40:00Z", program: { programId: "upper", slotId: "s1" } };
+    const s = {
+      id: crypto.randomUUID(),
+      workoutId: w.id,
+      revisionId: pub.workout.published.revisionId,
+      finishedAt: "2026-12-12T18:40:00Z",
+      program: { programId: "upper", slotId: "s1" },
+    };
     expect((await call("/api/sessions", json("POST", s))).status).toBe(201);
     const ghost = await call("/api/sessions", json("POST", { ...s, id: crypto.randomUUID(), program: { programId: "upper", slotId: "s9" } }));
     expect(ghost.status).toBe(422);
     expect(await body(ghost)).toMatchObject({ error: "unknown_program" });
     expect((await call("/api/sessions?since=yesterday")).status).toBe(400);
-    expect(await body(await call("/api/sessions?program_id=upper"))).toMatchObject([{ id: s.id, finishedAt: "2026-12-12T18:40:00.000Z", program: { programId: "upper", slotId: "s1" } }]);
+    expect(await body(await call("/api/sessions?program_id=upper"))).toMatchObject([
+      { id: s.id, finishedAt: "2026-12-12T18:40:00.000Z", program: { programId: "upper", slotId: "s1" } },
+    ]);
 
     const snap = await body(await call("/api/snapshot"));
     expect(snap.programs).toMatchObject([{ id: "upper", version: 2 }]);
@@ -244,7 +306,9 @@ describe("REST", () => {
     expect(archived).toMatchObject({ workout: { archivedAt: expect.any(String) } });
     expect((await body(await call("/api/snapshot"))).availability).toEqual({ "upper-a": { runnable: false, name: "Upper A", reason: "archived" } });
 
-    expect(await body(await call("/api/programs/upper/archive", json("POST", { expectedVersion: 2 })))).toMatchObject({ program: { archivedAt: expect.any(String) } });
+    expect(await body(await call("/api/programs/upper/archive", json("POST", { expectedVersion: 2 })))).toMatchObject({
+      program: { archivedAt: expect.any(String) },
+    });
     expect(await body(await call("/api/programs"))).toEqual([]);
     // Archived: not in `programs`, but its runs and slot workouts are, so a restore shows the right next slot at once.
     const archivedSnap = await body(await call("/api/snapshot"));
@@ -257,13 +321,17 @@ describe("REST", () => {
     expect(await body(await call("/api/programs/upper/ops", json("POST", { expectedVersion: 3, ops: [{ op: "setMeta", rhythm: "Mon" }] })))).toMatchObject({
       program: { version: 4, archivedAt: expect.any(String), doc: { rhythm: "Mon" } },
     });
-    expect(await body(await call("/api/programs/upper/unarchive", json("POST", { expectedVersion: 4 })))).toMatchObject({ program: { version: 5, archivedAt: null } });
+    expect(await body(await call("/api/programs/upper/unarchive", json("POST", { expectedVersion: 4 })))).toMatchObject({
+      program: { version: 5, archivedAt: null },
+    });
     expect((await call("/api/programs/nope")).status).toBe(404);
   });
 
   it("a stored doc newer than this Worker is a 503 newer_doc, not a crash", async () => {
     await local.db
-      .prepare("INSERT INTO workouts (id, draft_doc, draft_updated_by, draft_updated_at, write_token, created_by, created_at) VALUES ('future', ?1, 'bob', ?2, 't', 'bob', ?2)")
+      .prepare(
+        "INSERT INTO workouts (id, draft_doc, draft_updated_by, draft_updated_at, write_token, created_by, created_at) VALUES ('future', ?1, 'bob', ?2, 't', 'bob', ?2)",
+      )
       .bind(JSON.stringify({ schemaVersion: 99, name: "From the future", blocks: [] }), "2026-11-26T00:00:00.000Z")
       .run();
     const res = await call("/api/workouts/future");
@@ -317,7 +385,14 @@ async function connect(as: User): Promise<string> {
     as: null,
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: REDIRECT, client_id: clientId, code_verifier: verifier, resource: `${TEST_ORIGIN}/mcp` }).toString(),
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: REDIRECT,
+      client_id: clientId,
+      code_verifier: verifier,
+      resource: `${TEST_ORIGIN}/mcp`,
+    }).toString(),
   });
   expect(token.status).toBe(200);
   return ((await token.json()) as { access_token: string }).access_token;
@@ -330,7 +405,12 @@ async function rpc(token: string, method: string, params: unknown = {}): Promise
   const res = await call("/mcp", {
     as: null,
     method: "POST",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18" },
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      "mcp-protocol-version": "2025-06-18",
+    },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
   });
   expect(res.status).toBe(200);
@@ -356,7 +436,11 @@ describe("MCP", () => {
   it("rejects /mcp without a token, and a grant for someone no longer in LOGINS", async () => {
     expect((await call("/mcp", { as: null, method: "POST", body: "{}" })).status).toBe(401);
     expect((await call("/mcp", { as: "alice", method: "POST", body: "{}" })).status).toBe(401);
-    const res = await mcpApi.fetch(new Request(`${TEST_ORIGIN}/mcp`, { method: "POST", body: "{}" }) as never, env as never, { ...ctx(), props: { user: "eve" } } as never);
+    const res = await mcpApi.fetch(
+      new Request(`${TEST_ORIGIN}/mcp`, { method: "POST", body: "{}" }) as never,
+      env as never,
+      { ...ctx(), props: { user: "eve" } } as never,
+    );
     expect(res.status).toBe(403);
   });
 
@@ -421,7 +505,14 @@ describe("MCP", () => {
     expect(stale.isError).toBe(true);
     expect(stale.text).toContain("it is now version 2");
 
-    const bad = await tool(token, "edit_workout", { id: "upper-a", expected_version: 2, ops: [{ op: "setMeta", name: "x" }, { op: "addItems", blockId: "b1", exercises: ["moon-walk"] }] });
+    const bad = await tool(token, "edit_workout", {
+      id: "upper-a",
+      expected_version: 2,
+      ops: [
+        { op: "setMeta", name: "x" },
+        { op: "addItems", blockId: "b1", exercises: ["moon-walk"] },
+      ],
+    });
     expect(bad.isError).toBe(true);
     expect(bad.text).toContain("op 1 failed");
     expect(bad.text).toContain("moon-walk");
@@ -453,7 +544,9 @@ describe("MCP", () => {
     const token = await connect("alice");
     expect((await tool(token, "archive_exercise", { id: "push-up" })).data).toMatchObject({ exercise: { id: "push-up", archived: true } });
     expect((await tool(token, "search_exercises", { query: "push" })).data.exercises).toEqual([]);
-    expect((await tool(token, "search_exercises", { query: "push", include_archived: true })).data.exercises).toMatchObject([{ id: "push-up", archived: true }]);
+    expect((await tool(token, "search_exercises", { query: "push", include_archived: true })).data.exercises).toMatchObject([
+      { id: "push-up", archived: true },
+    ]);
     const u = await tool(token, "unarchive_exercise", { id: "push-up" });
     expect(u.data.exercise).toMatchObject({ id: "push-up" });
     expect(u.data.exercise.archived).toBeUndefined();
@@ -469,16 +562,37 @@ describe("MCP", () => {
     await tool(alice, "create_workout", { workout: { name: "Upper B", blocks: [{ kind: "emom", items: ["pull-up"] }] } });
     await tool(alice, "publish_workout", { id: "upper-b", expected_version: 1 });
 
-    const c = await tool(alice, "create_program", { program: { name: "Upper", rhythm: "Mon A, Thu B", slots: [{ workout: "upper-a", label: "A" }, { workout: "upper-b", label: "B" }] } });
+    const c = await tool(alice, "create_program", {
+      program: {
+        name: "Upper",
+        rhythm: "Mon A, Thu B",
+        slots: [
+          { workout: "upper-a", label: "A" },
+          { workout: "upper-b", label: "B" },
+        ],
+      },
+    });
     expect(c.isError).toBeFalsy();
-    expect(c.data).toMatchObject({ id: "upper", version: 1, rhythm: "Mon A, Thu B", mode: "loop", next: { person: "alice", state: "next", slot: "s1", label: "A", workout: "upper-a" } });
+    expect(c.data).toMatchObject({
+      id: "upper",
+      version: 1,
+      rhythm: "Mon A, Thu B",
+      mode: "loop",
+      next: { person: "alice", state: "next", slot: "s1", label: "A", workout: "upper-a" },
+    });
     expect(c.data.markdown).toContain("[s2] B: Upper B (upper-b)");
     const bad = await tool(alice, "create_program", { program: { name: "Typo", slots: ["upper-a", "upper-c"] } });
     expect(bad.isError).toBe(true);
     expect(bad.text).toContain("slot 1 failed");
 
     // Alice ran A from the program on her phone.
-    const s = { id: crypto.randomUUID(), workoutId: "upper-a", revisionId: pub.data.published.revision_id, finishedAt: "2026-12-12T18:40:00.000Z", program: { programId: "upper", slotId: "s1" } };
+    const s = {
+      id: crypto.randomUUID(),
+      workoutId: "upper-a",
+      revisionId: pub.data.published.revision_id,
+      finishedAt: "2026-12-12T18:40:00.000Z",
+      program: { programId: "upper", slotId: "s1" },
+    };
     expect((await call("/api/sessions", json("POST", s))).status).toBe(201);
 
     const bob = await connect("bob");
@@ -490,14 +604,23 @@ describe("MCP", () => {
     const sessions = await tool(bob, "list_sessions", { program_id: "upper", since: "2026-12-01" });
     expect(sessions.data.sessions).toMatchObject([{ id: s.id, program_id: "upper", program_name: "Upper", slot_id: "s1" }]);
 
-    const e = await tool(bob, "edit_program", { id: "upper", expected_version: 1, ops: [{ op: "removeSlot", slotId: "s2" }, { op: "addSlots", slots: ["upper-b"] }] });
+    const e = await tool(bob, "edit_program", {
+      id: "upper",
+      expected_version: 1,
+      ops: [
+        { op: "removeSlot", slotId: "s2" },
+        { op: "addSlots", slots: ["upper-b"] },
+      ],
+    });
     expect(e.data).toMatchObject({ version: 2, created: ["s3"], removed: ["s2"], updated_by: "bob" });
     expect(e.data.note).toContain("no longer count");
     const stale = await tool(bob, "edit_program", { id: "upper", expected_version: 1, ops: [{ op: "setMeta", name: "x" }] });
     expect(stale.isError).toBe(true);
     expect(stale.text).toContain("it is now version 2");
 
-    expect((await tool(alice, "get_workout", { id: "upper-b" })).data.programs).toEqual([{ id: "upper", name: "Upper", slots: [{ id: "s3", label: "slot 2" }] }]);
+    expect((await tool(alice, "get_workout", { id: "upper-b" })).data.programs).toEqual([
+      { id: "upper", name: "Upper", slots: [{ id: "s3", label: "slot 2" }] },
+    ]);
     const archived = await tool(alice, "archive_workout", { id: "upper-b", expected_version: 2 });
     expect(archived.data.note).toContain("Still in Upper (slot 2)");
     expect((await tool(alice, "get_program", { id: "upper" })).data).toMatchObject({
@@ -523,7 +646,10 @@ describe("MCP", () => {
     expect(await edit(1, repeat)).toMatchObject({ can_undo_repeat: true, notes: "Keep me" });
     expect(await edit(2, { op: "undoRepeat" })).toMatchObject({ removed: ["s3", "s4"], sections: [], can_undo_repeat: false });
     await edit(3, repeat);
-    const sections = [{ from: "s1", title: "Week 1" }, { from: "s6", title: "Week 2", note: "Easy" }];
+    const sections = [
+      { from: "s1", title: "Week 1" },
+      { from: "s6", title: "Week 2", note: "Easy" },
+    ];
     expect(await edit(4, { op: "setSections", sections })).toMatchObject({ sections, can_undo_repeat: false });
     const moved = await edit(5, { op: "moveSlot", slotId: "s5", to: 2, head: true });
     expect(moved.sections[1]).toEqual({ ...sections[1], from: "s5" });
@@ -540,12 +666,28 @@ describe("MCP", () => {
     // UPPER_A: b1 timed (i1-i3), b2 superset db-floor-press i4 (4 x 8 @ 16kg) + trx-face-pull i5.
     const heavier = { op: "setPrescription", itemId: "i4", for: "db-floor-press", prescription: { targets: [{ reps: 8, kg: 18 }] } };
     const c = await tool(alice, "create_program", {
-      program: { name: "Plan", mode: "once", slots: ["upper-a", { workout: "upper-a", note: "heavier", overrides: [heavier] }], sections: [{ at: 0, title: "Week 1" }, { at: 1, title: "Week 2", note: "go" }] },
+      program: {
+        name: "Plan",
+        mode: "once",
+        slots: ["upper-a", { workout: "upper-a", note: "heavier", overrides: [heavier] }],
+        sections: [
+          { at: 0, title: "Week 1" },
+          { at: 1, title: "Week 2", note: "go" },
+        ],
+      },
     });
     expect(c.isError).toBeFalsy();
     expect(c.data.warnings).toBeUndefined();
-    expect(c.data.sections).toEqual([{ from: "s1", title: "Week 1" }, { from: "s2", title: "Week 2", note: "go" }]);
-    expect(c.data.slots[1]).toMatchObject({ id: "s2", note: "heavier", overrides: [heavier], changes: [{ index: 0, describe: "DB floor press: 4 x 8 @ 16kg -> 4 x 8 @ 18kg", status: "applies" }] });
+    expect(c.data.sections).toEqual([
+      { from: "s1", title: "Week 1" },
+      { from: "s2", title: "Week 2", note: "go" },
+    ]);
+    expect(c.data.slots[1]).toMatchObject({
+      id: "s2",
+      note: "heavier",
+      overrides: [heavier],
+      changes: [{ index: 0, describe: "DB floor press: 4 x 8 @ 16kg -> 4 x 8 @ 18kg", status: "applies" }],
+    });
     expect(c.data.markdown).toContain("## Week 2 - go");
     expect(c.data.markdown).not.toContain("\n\n\n");
     expect(c.data.next).toMatchObject({ slot: "s1", section: { title: "Week 1", note: null } });
@@ -561,7 +703,11 @@ describe("MCP", () => {
     const badSection = await tool(alice, "create_program", { program: { name: "Bad", slots: ["upper-a"], sections: [{ at: 3, title: "W" }] } });
     expect(badSection.isError).toBe(true);
     expect(badSection.text).toContain("sections failed");
-    const structural = await tool(alice, "edit_program", { id: "plan", expected_version: 1, ops: [{ op: "updateSlot", slotId: "s1", overrides: [{ op: "updateBlock", blockId: "b2", for: "sets", patch: { mode: "drop" } }] }] });
+    const structural = await tool(alice, "edit_program", {
+      id: "plan",
+      expected_version: 1,
+      ops: [{ op: "updateSlot", slotId: "s1", overrides: [{ op: "updateBlock", blockId: "b2", for: "sets", patch: { mode: "drop" } }] }],
+    });
     expect(structural.isError).toBe(true);
     expect(structural.text).toContain("edit the workout instead");
 
@@ -569,7 +715,10 @@ describe("MCP", () => {
     const wrong = { op: "setPrescription", itemId: "i5", for: "push-up", prescription: { targets: [{ reps: 10 }] } };
     const e = await tool(alice, "edit_program", { id: "plan", expected_version: 1, ops: [{ op: "updateSlot", slotId: "s1", overrides: [wrong] }] });
     expect(e.isError).toBeFalsy();
-    expect(e.data).toMatchObject({ version: 2, warnings: [{ slot: "s1", place: "Week 1 · #1", change: 0, status: "stale: written for Push-up, but that item is trx face pull" }] });
+    expect(e.data).toMatchObject({
+      version: 2,
+      warnings: [{ slot: "s1", place: "Week 1 · #1", change: 0, status: "stale: written for Push-up, but that item is trx face pull" }],
+    });
     expect(e.data.warnings_note).toContain("get_workout");
     // A later write that does not touch it: no warning, though get_program still shows it stale.
     const later = await tool(alice, "edit_program", { id: "plan", expected_version: 2, ops: [{ op: "setMeta", rhythm: "Mon, Thu" }] });
@@ -578,14 +727,26 @@ describe("MCP", () => {
 
     // Round trip: get_program's overrides go back through updateSlot as they are (minus one).
     const read = await tool(alice, "get_program", { id: "plan" });
-    const back = await tool(alice, "edit_program", { id: "plan", expected_version: 3, ops: [{ op: "updateSlot", slotId: "s2", overrides: [...read.data.slots[1].overrides, wrong].slice(0, 1) }] });
+    const back = await tool(alice, "edit_program", {
+      id: "plan",
+      expected_version: 3,
+      ops: [{ op: "updateSlot", slotId: "s2", overrides: [...read.data.slots[1].overrides, wrong].slice(0, 1) }],
+    });
     expect(back.isError).toBeFalsy();
     expect(back.data.slots[1].overrides).toEqual([heavier]);
 
     // A workout edit that breaks the good override warns in edit_workout (draft) and publish_workout.
     const ew = await tool(alice, "edit_workout", { id: "upper-a", expected_version: 2, ops: [{ op: "removeItem", itemId: "i4" }] });
     expect(ew.data.override_warnings).toEqual([
-      { program: "plan", program_name: "Plan", slot: "s2", place: "Week 2 · #1", change: 0, describe: "DB floor press: would set 8 reps @ 18kg", reason: "DB floor press was removed from this workout" },
+      {
+        program: "plan",
+        program_name: "Plan",
+        slot: "s2",
+        place: "Week 2 · #1",
+        change: 0,
+        describe: "DB floor press: would set 8 reps @ 18kg",
+        reason: "DB floor press was removed from this workout",
+      },
     ]);
     const pw = await tool(alice, "publish_workout", { id: "upper-a", expected_version: 3 });
     expect(pw.data.override_warnings).toMatchObject([{ program: "plan", slot: "s2", reason: "DB floor press was removed from this workout" }]);
@@ -621,7 +782,15 @@ describe("MCP", () => {
 
   it("create_workout names the failing block", async () => {
     const token = await connect("alice");
-    const r = await tool(token, "create_workout", { workout: { name: "Typo", blocks: [{ kind: "emom", items: ["pull-up"] }, { kind: "emom", items: ["pul-up"] }] } });
+    const r = await tool(token, "create_workout", {
+      workout: {
+        name: "Typo",
+        blocks: [
+          { kind: "emom", items: ["pull-up"] },
+          { kind: "emom", items: ["pul-up"] },
+        ],
+      },
+    });
     expect(r.isError).toBe(true);
     expect(r.text).toContain("block 1 failed");
   });

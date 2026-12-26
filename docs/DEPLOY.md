@@ -16,13 +16,13 @@ flowchart LR
   IdP["GitHub / Google OAuth app"] <-->|"/auth/*/callback"| W
 ```
 
-| Piece | Binding | Holds |
-|---|---|---|
-| Worker + assets | `ASSETS` | the SPA; `run_worker_first` sends every request through the login check |
-| D1 | `DB` | exercises, workouts, revisions, programs, sessions |
-| KV | `OAUTH_KV` | MCP OAuth clients, grants and tokens |
-| vars | `LOGINS`, `MCP_RESOURCE` | the household allowlist, the public `/mcp` URL |
-| secrets | `SESSION_SECRET`, `GITHUB_*`, `GOOGLE_*` | cookie signing, OAuth app credentials |
+| Piece           | Binding                                  | Holds                                                                                                |
+| --------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Worker + assets | `ASSETS`                                 | the SPA; `run_worker_first` sends every request through the login check                              |
+| D1              | `DB`                                     | exercises, workouts, revisions, programs, sessions                                                   |
+| KV              | `OAUTH_KV`                               | MCP OAuth clients, grants and tokens                                                                 |
+| vars            | `LOGINS`, `MCP_RESOURCE`, `REPO_URL`     | the household allowlist, the public `/mcp` URL, optional source repo URL for the top-bar GitHub link |
+| secrets         | `SESSION_SECRET`, `GITHUB_*`, `GOOGLE_*` | cookie signing, OAuth app credentials                                                                |
 
 `wrangler.jsonc` is gitignored.
 Copy `wrangler.example.jsonc` and fill in the `<...>` values.
@@ -41,10 +41,11 @@ npx wrangler kv namespace create worg-stg-oauth
 ```
 
 Put the printed ids into `wrangler.jsonc`.
-Also set two values there:
+Also set these values there:
 
 - `LOGINS`: the household, keyed by user name, with a Google email and/or a numeric GitHub user id for each person. Anyone not listed gets a 403. Look up your GitHub id with `gh api user --jq .id`.
 - `MCP_RESOURCE`: the public URL of `/mcp`, for example `https://worg-stg.<your-subdomain>.workers.dev/mcp`. OAuth tokens are bound to it.
+- `REPO_URL` (optional): URL of your source repository (for example `https://github.com/<your-org>/worg`), returned by `GET /api/me` to show the GitHub link in the top bar. Omit it to hide the icon.
 
 ```jsonc
 "LOGINS": {
@@ -57,10 +58,10 @@ Also set two values there:
 
 Create a GitHub OAuth app or GitHub App, a Google OAuth client, or both.
 
-| Provider | Callback URL |
-|---|---|
-| GitHub | `https://<host>/auth/github/callback` |
-| Google | `https://<host>/auth/google/callback` |
+| Provider | Callback URL                          |
+| -------- | ------------------------------------- |
+| GitHub   | `https://<host>/auth/github/callback` |
+| Google   | `https://<host>/auth/google/callback` |
 
 A GitHub App can list several callback URLs, so one app can serve staging and production.
 
@@ -77,10 +78,10 @@ Drop `--env stg` for production.
 
 ## 4. Migrate, deploy, seed
 
-| Step | Staging | Production |
-|---|---|---|
-| apply D1 migrations | `npm run db:migrate:stg` | `npm run db:migrate:remote` |
-| build + deploy | `npm run deploy:stg` | `npm run deploy` |
+| Step                   | Staging                            | Production                          |
+| ---------------------- | ---------------------------------- | ----------------------------------- |
+| apply D1 migrations    | `npm run db:migrate:stg`           | `npm run db:migrate:remote`         |
+| build + deploy         | `npm run deploy:stg`               | `npm run deploy`                    |
 | seed an empty database | `npm run seed:remote -- stg alice` | `npm run seed:remote -- prod alice` |
 
 `seed:remote` loads the exercise library and presets into an empty database (see [seeds.md](seeds.md)).
