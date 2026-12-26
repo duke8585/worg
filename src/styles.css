@@ -242,6 +242,7 @@ button:disabled {
 .brand {
   display: inline-flex;
   align-items: center;
+  flex: none;
   gap: 0.4rem;
   font-weight: 800;
   letter-spacing: -0.03em;
@@ -289,10 +290,18 @@ button:disabled {
   background: var(--surface);
   box-shadow: var(--shadow-sm);
 }
+.header-end {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 0.25rem;
+  min-width: 0;
+}
 .header-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: none;
   width: 2.75rem;
   height: 2.75rem;
   padding: 0.5rem;
@@ -303,6 +312,7 @@ button:disabled {
   height: 1.25rem;
 }
 .settings {
+  flex: none;
   position: relative;
 }
 .settings-menu {
@@ -312,7 +322,8 @@ button:disabled {
   z-index: 20;
   display: grid;
   gap: 0.4rem;
-  width: 15rem;
+  width: min(15rem, calc(100vw - 1rem));
+  max-width: calc(100vw - 1rem);
   padding: 0.75rem;
   border-radius: var(--radius-sm);
   background: var(--surface);
@@ -371,16 +382,19 @@ button:disabled {
 .who {
   display: inline-flex;
   align-items: center;
+  flex: 0 1 auto;
   gap: 0;
   min-width: 0;
   color: var(--muted);
 }
 .who-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .who button {
+  flex: none;
   min-height: 2.75rem;
   white-space: nowrap;
 }
@@ -391,26 +405,62 @@ button:disabled {
 .github-link:hover {
   color: var(--accent-strong);
 }
-/* phones: the tabs get their own full-width row under brand, help, identity, GitHub and settings */
-@media (max-width: 30rem) {
+/* compact widths (<= 704px): tabs move to a dedicated second row so identity, GitHub and Settings stay >= 44px on row 1 */
+@media (max-width: 44rem) {
   .app-header {
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
     row-gap: 0.4rem;
+    column-gap: 0.25rem;
   }
   .brand {
-    margin-right: auto;
+    margin-right: 0;
   }
-  .who-name {
-    max-width: 5.5rem;
+  .header-end {
+    justify-self: end;
+    justify-content: flex-end;
+    max-width: 100%;
   }
   .tabs {
+    grid-column: 1 / -1;
     order: 1;
-    flex-basis: 100%;
+    width: 100%;
+    min-width: 0;
     margin-right: 0;
   }
   .tabs a {
-    flex: 1;
+    flex: 1 1 auto;
+    min-width: 0;
     text-align: center;
+  }
+}
+@media (max-width: 30rem) {
+  .app-header {
+    padding-inline: max(0.5rem, env(safe-area-inset-left)) max(0.5rem, env(safe-area-inset-right));
+  }
+  .brand {
+    gap: 0.3rem;
+    font-size: 1rem;
+  }
+  .header-end {
+    gap: 0.1rem;
+  }
+  .tabs {
+    gap: 0.1rem;
+    padding: 0.15rem;
+  }
+  .tabs a {
+    padding: 0.35rem 0.25rem;
+    font-size: 0.8125rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+@media (max-width: 24rem) {
+  .header-end {
+    gap: 0;
   }
 }
 
@@ -743,7 +793,6 @@ fieldset.chips {
 }
 .run-top > .confirm-wrap button.confirm-chip.danger-ghost {
   color: var(--muted);
-  font-weight: 500;
 }
 .run-top > .confirm-wrap button.confirm-chip.remove-icon > span:first-child {
   font-size: 1.1rem;
@@ -2846,7 +2895,7 @@ body:has(.workout-inspector[open]) {
   left: 0;
   z-index: 30;
   width: max-content;
-  max-width: min(18rem, 80vw);
+  max-width: min(18rem, calc(100vw - 1rem));
   padding: 0.45rem 0.65rem;
   border-radius: var(--radius-sm);
   background: var(--surface);

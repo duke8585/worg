@@ -234,6 +234,7 @@ function Runner({ source }: { source: RunSource }) {
   const [ended, setEnded] = useState(false);
   const [menu, setMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const menuToggleRef = useRef<HTMLButtonElement>(null);
   const [now, setNow] = useState(() => Date.now());
   // The interval and the buttons both step the player; the ref keeps them on the same, latest state.
   const ref = useRef<PlayerState | null>(null);
@@ -244,7 +245,10 @@ function Runner({ source }: { source: RunSource }) {
       if (!menuRef.current?.contains(e.target as Node)) setMenu(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMenu(false);
+      if (e.key === "Escape" && !e.defaultPrevented) {
+        setMenu(false);
+        menuToggleRef.current?.focus();
+      }
     };
     document.addEventListener("pointerdown", outside);
     document.addEventListener("keydown", onKey);
@@ -329,7 +333,14 @@ function Runner({ source }: { source: RunSource }) {
         )}
         <span className="run-workout">{doc.name}</span>
         <div className="run-menu-anchor" ref={menuRef}>
-          <button type="button" className={`ghost icon${menu ? " on" : ""}`} aria-label="More actions" aria-expanded={menu} onClick={() => setMenu(!menu)}>
+          <button
+            ref={menuToggleRef}
+            type="button"
+            className={`ghost icon${menu ? " on" : ""}`}
+            aria-label="More actions"
+            aria-expanded={menu}
+            onClick={() => setMenu(!menu)}
+          >
             ⋯
           </button>
           {menu && (
@@ -338,6 +349,7 @@ function Runner({ source }: { source: RunSource }) {
                 type="button"
                 onClick={() => {
                   setMenu(false);
+                  menuToggleRef.current?.focus();
                   send("skipBlock", player.index);
                 }}
               >

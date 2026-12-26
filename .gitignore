@@ -2,6 +2,7 @@ node_modules/
 dist/
 .wrangler/
 .dev.vars
+.env
 .DS_Store
 
 # Account-specific config and private notes; wrangler.example.jsonc is the template.

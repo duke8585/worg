@@ -17,6 +17,7 @@ function stubBrowserGlobals() {
   vi.stubGlobal("location", { pathname: "/", search: "", assign: vi.fn() });
   vi.stubGlobal("window", {
     addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
     matchMedia: vi.fn(() => ({ matches: false, addEventListener: vi.fn() })),
   });
   vi.stubGlobal("document", {
@@ -39,20 +40,49 @@ describe("me store", () => {
     expect(meMod.loginTitle("alice", "dev")).toBe("Logged in as alice via Dev");
   });
 
-  it("loads /api/me into the signal and returns null on non-auth failure", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => Response.json({ user: "alice", provider: "github", repoUrl: "https://github.com/example/worg" })),
-    );
-    const loaded = await meMod.loadMe();
-    expect(loaded).toEqual({ user: "alice", provider: "github", repoUrl: "https://github.com/example/worg" });
-    expect(meMod.me.get()).toEqual(loaded);
+  it("prefers snapshot user and applies /me provider only when users match", () => {
+    const staleMe = { user: "alice", provider: "github" as const, repoUrl: "https://github.com/example/worg" };
+    expect(meMod.resolveIdentity("bob", staleMe)).toEqual({
+      user: "bob",
+      provider: null,
+      repoUrl: "https://github.com/example/worg",
+    });
+    expect(meMod.resolveIdentity("alice", staleMe)).toEqual({
+      user: "alice",
+      provider: "github",
+      repoUrl: "https://github.com/example/worg",
+    });
+    expect(meMod.resolveIdentity(undefined, staleMe)).toEqual({
+      user: "alice",
+      provider: "github",
+      repoUrl: "https://github.com/example/worg",
+    });
+  });
 
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response("{}", { status: 500 })),
-    );
+  it("retries /api/me after an initial failure and refetches when the snapshot user changes", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("{}", { status: 500 }))
+      .mockResolvedValueOnce(Response.json({ user: "alice", provider: "github", repoUrl: "https://github.com/example/worg" }))
+      .mockResolvedValueOnce(Response.json({ user: "bob", provider: "google", repoUrl: "https://github.com/example/worg" }));
+    vi.stubGlobal("fetch", fetchMock);
+
     expect(await meMod.loadMe()).toBeNull();
+    expect(meMod.me.get()).toBeNull();
+
+    // Failed initial load retries when snapshot becomes ready.
+    expect(await meMod.syncMeForUser("alice")).toEqual({ user: "alice", provider: "github", repoUrl: "https://github.com/example/worg" });
+    expect(meMod.me.get()?.user).toBe("alice");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // Same user does not trigger a redundant fetch.
+    expect(meMod.syncMeForUser("alice")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // Switching snapshot user triggers a fresh /api/me load.
+    expect(await meMod.syncMeForUser("bob")).toEqual({ user: "bob", provider: "google", repoUrl: "https://github.com/example/worg" });
+    expect(meMod.me.get()?.provider).toBe("google");
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });
 
@@ -82,6 +112,22 @@ describe("top bar header", () => {
     expect(settingsIdx).toBeGreaterThan(ghIdx);
   });
 
+  it("shows snapshot user without stale /me provider when users diverge", async () => {
+    stubBrowserGlobals();
+    const { Header } = await import("../../src/App");
+    const html = renderToStaticMarkup(
+      createElement(Header, {
+        user: "bob",
+        me: { user: "alice", provider: "github", repoUrl: "https://github.com/example/worg" },
+        section: "workouts",
+      }),
+    );
+    expect(html).toContain(">bob<");
+    expect(html).not.toContain(">alice<");
+    expect(html).toContain('title="Logged in as bob"');
+    expect(html).not.toContain("via GitHub");
+  });
+
   it("omits the GitHub link when repoUrl is null", async () => {
     stubBrowserGlobals();
     const { Header } = await import("../../src/App");
@@ -98,7 +144,7 @@ describe("top bar header", () => {
   });
 });
 
-describe("ConfirmAction", () => {
+describe("ConfirmAction markup", () => {
   it("reserves width for both idle and armed labels and includes accessible consequence text", () => {
     const html = renderToStaticMarkup(
       createElement(ConfirmAction, {
